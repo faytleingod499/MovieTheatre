@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3
+- Fixed videos not loading under Proton (Steam Deck, Linux): the mod now uses yt-dlp's unpacked Windows build. The single-file one can't start under Proton. It also starts a little faster on Windows.
+- yt-dlp is downloaded again once (about 24 MB) after updating.
+
 ## 1.4.2
 - Better chances on Steam Deck, Linux and Proton: if a video won't load, it tries again without Deno, and accepts more of YouTube's stream types.
 - When a video fails, the log now shows exactly what yt-dlp said.

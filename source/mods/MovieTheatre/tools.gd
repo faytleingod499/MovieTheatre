@@ -6,8 +6,10 @@ extends Reference
 
 const DIR = "user://movietheatre"
 const DOWNLOADS = [
-	{"name": "yt-dlp", "exe": "yt-dlp.exe",
-		"url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+	# the unpacked build: the single-file yt-dlp.exe unpacks itself at each start, and that step's safety
+	# check fails under Proton/Wine ("unexpected name of application's home directory")
+	{"name": "yt-dlp", "exe": "yt-dlp/yt-dlp.exe", "tree": "yt-dlp",
+		"url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip",
 		"sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS"},
 	{"name": "Deno", "exe": "deno.exe",
 		"url": "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
@@ -16,6 +18,8 @@ const DOWNLOADS = [
 		"url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip",
 		"sums": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256"},
 ]
+const YTDLP = "yt-dlp/yt-dlp.exe"
+const YTDLP_HASH = DIR + "/bin/yt-dlp/zip.sha256"   # which release is installed
 const CACHE_SECONDS = 3600
 const STAMP = DIR + "/ytdlp_checked"
 const CHECK_EVERY = 3 * 86400     # look for a newer yt-dlp every 3 days
@@ -207,6 +211,15 @@ func _http_get(url, to, label):
 
 # one file out of a .zip, by name (in any folder), with the game's own inflate; false if it can't
 func _unzip_one(zip_path, wanted, out_path):
+	return _unzip(zip_path, wanted, out_path)
+
+
+# everything in a .zip into a folder
+func _unzip_tree(zip_path, out_dir):
+	return _unzip(zip_path, "", out_dir)
+
+
+func _unzip(zip_path, wanted, out):
 	var f = File.new()
 	if f.open(zip_path, File.READ) != OK:
 		why = "cannot open the zip"
@@ -229,6 +242,8 @@ func _unzip_one(zip_path, wanted, out_path):
 	f.seek(at + 16)
 	var cd = f.get_32()
 	f.seek(cd)
+	var dir = Directory.new()
+	var written = 0
 	for _i in range(count):
 		if f.get_32() != 0x02014b50:
 			break
@@ -245,40 +260,66 @@ func _unzip_one(zip_path, wanted, out_path):
 		var local = f.get_32()
 		var name = f.get_buffer(nlen).get_string_from_utf8()
 		var next = f.get_position() + elen + clen
-		if name == wanted or name.ends_with("/" + wanted):
-			if csize == 0xffffffff or usize == 0xffffffff or not method in [0, 8]:
-				why = "zip entry not supported"
+		var target = ""
+		if wanted == "":
+			# never outside the folder
+			if name.begins_with("/") or name.find("\\") >= 0 or name.find(":") >= 0 or Array(name.split("/")).has(".."):
+				why = "unsafe name in the zip"
 				f.close()
 				return false
-			f.seek(local + 26)
-			var ln = f.get_16()
-			var le = f.get_16()
-			f.seek(local + 30 + ln + le)
-			var data = f.get_buffer(csize)
+			if name.ends_with("/"):
+				dir.make_dir_recursive(out + "/" + name)
+				f.seek(next)
+				continue
+			target = out + "/" + name
+			dir.make_dir_recursive(target.get_base_dir())
+		elif name == wanted or name.ends_with("/" + wanted):
+			target = out
+		if target == "":
+			f.seek(next)
+			continue
+		if csize == 0xffffffff or usize == 0xffffffff or not method in [0, 8]:
+			why = "zip entry not supported"
 			f.close()
-			if method == 8:
-				# raw deflate, wrapped as gzip so the game's zlib can open it (the zip gives the CRC and size)
-				var gz = PoolByteArray([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff])
-				gz.append_array(data)
-				var trailer = StreamPeerBuffer.new()
-				trailer.put_32(crc)
-				trailer.put_32(usize)
-				gz.append_array(trailer.data_array)
-				data = gz.decompress(usize, File.COMPRESSION_GZIP)
-			if data.size() != usize:
-				why = "could not inflate " + wanted
-				return false
-			var out = File.new()
-			if out.open(out_path, File.WRITE) != OK:
-				why = "cannot write " + out_path
-				return false
-			out.store_buffer(data)
-			out.close()
+			return false
+		f.seek(local + 26)
+		var ln = f.get_16()
+		var le = f.get_16()
+		f.seek(local + 30 + ln + le)
+		var data = f.get_buffer(csize)
+		if method == 8:
+			# raw deflate, wrapped as gzip so the game's zlib can open it (the zip gives the CRC and size)
+			var gz = PoolByteArray([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff])
+			gz.append_array(data)
+			var trailer = StreamPeerBuffer.new()
+			trailer.put_32(crc)
+			trailer.put_32(usize)
+			gz.append_array(trailer.data_array)
+			data = gz.decompress(usize, File.COMPRESSION_GZIP) if usize > 0 else PoolByteArray()
+		if data.size() != usize:
+			why = "could not inflate " + name
+			f.close()
+			return false
+		var w = File.new()
+		if w.open(target, File.WRITE) != OK:
+			why = "cannot write " + target
+			f.close()
+			return false
+		w.store_buffer(data)
+		w.close()
+		written += 1
+		if wanted != "":
+			f.close()
 			return true
 		f.seek(next)
 	f.close()
-	why = wanted + " not in the zip"
-	return false
+	if wanted != "":
+		why = wanted + " not in the zip"
+		return false
+	if written == 0:
+		why = "empty zip"
+		return false
+	return true
 
 
 # the published hash for a file: the line that names it, or the only hash in the file
@@ -339,7 +380,15 @@ func _download(force_check):
 			error = "%s did not match its published checksum, so it was thrown away. Trying again soon." % d["name"]
 			print("[MovieTheatre] ", error)
 			return
-		if file_name.ends_with(".zip"):
+		if d.has("tree"):
+			progress = "Unpacking %s..." % d["name"]
+			if not _install_tree(local, d["tree"], d["exe"].get_file(), want):
+				dir.remove(local)
+				error = "Could not unpack %s (%s). Trying again soon." % [d["name"], why]
+				print("[MovieTheatre] ", error)
+				return
+			dir.remove(local)
+		elif file_name.ends_with(".zip"):
 			progress = "Unpacking %s..." % d["name"]
 			var done = _unzip_one(local, d["exe"], DIR + "/tmp/" + d["exe"]) and dir.rename(DIR + "/tmp/" + d["exe"], DIR + "/bin/" + d["exe"]) == OK
 			if not done:
@@ -363,8 +412,11 @@ func _download(force_check):
 		else:
 			dir.rename(local, DIR + "/bin/" + d["exe"])
 		dir.remove(sums)
-		if d["exe"] == "yt-dlp.exe":
+		if d["name"] == "yt-dlp":
 			_stamp()
+			# the single-file yt-dlp of 1.0–1.4.2
+			dir.remove(DIR + "/bin/yt-dlp.exe")
+			dir.remove(DIR + "/bin/yt-dlp.old.exe")
 		print("[MovieTheatre] installed ", d["name"])
 	if force_check or needs_check():
 		progress = "Checking for a newer yt-dlp..."
@@ -372,40 +424,74 @@ func _download(force_check):
 	progress = "Ready."
 
 
+# a whole zip into bin/<folder>, through tmp/<folder>, replacing an older copy; remembers the zip's hash
+func _install_tree(zip_path, folder, exe, zip_hash):
+	var dir = Directory.new()
+	var fresh = DIR + "/tmp/" + folder
+	_remove_tree(fresh)
+	dir.make_dir_recursive(fresh)
+	if not _unzip_tree(zip_path, fresh):
+		var first = why
+		var out = []
+		OS.execute(_system("tar.exe"), ["-xf", ProjectSettings.globalize_path(zip_path), "-C", ProjectSettings.globalize_path(fresh)], true, out, true)
+		if not File.new().file_exists(fresh + "/" + exe):
+			why = first
+			_remove_tree(fresh)
+			return false
+	if not File.new().file_exists(fresh + "/" + exe):
+		why = exe + " not in the zip"
+		_remove_tree(fresh)
+		return false
+	var f = File.new()
+	if f.open(fresh + "/zip.sha256", File.WRITE) == OK:
+		f.store_string(zip_hash)
+		f.close()
+	var target = DIR + "/bin/" + folder
+	var old = DIR + "/bin/" + folder + ".old"
+	_remove_tree(old)
+	if dir.dir_exists(target) and dir.rename(target, old) != OK:
+		why = "the old copy is in use"
+		_remove_tree(fresh)
+		return false
+	if dir.rename(fresh, target) != OK:
+		dir.rename(old, target)
+		why = "could not move it into place"
+		_remove_tree(fresh)
+		return false
+	_remove_tree(old)
+	return true
+
+
 # replaces yt-dlp when its makers have published a different one; a failure leaves the old one working
 func _refresh_ytdlp():
 	var d = DOWNLOADS[0]
 	var dir = Directory.new()
-	var exe = DIR + "/bin/yt-dlp.exe"
+	var file_name = d["url"].get_file()
 	var sums = DIR + "/tmp/yt-dlp.sums"
 	if not _fetch(d["sums"], sums):
 		print("[MovieTheatre] could not check for a newer yt-dlp")
 		return
 	var f = File.new()
 	f.open(sums, File.READ)
-	var want = expected_hash(f.get_as_text(), "yt-dlp.exe")
+	var want = expected_hash(f.get_as_text(), file_name)
 	f.close()
 	dir.remove(sums)
 	if want == "":
 		return
-	if File.new().get_sha256(exe) == want:
+	var have = ""
+	if f.open(YTDLP_HASH, File.READ) == OK:
+		have = f.get_as_text().strip_edges()
+		f.close()
+	if have == want:
 		_stamp()
 		return
 	progress = "Updating yt-dlp..."
-	var fresh = DIR + "/tmp/yt-dlp.exe"
-	if not _fetch(d["url"], fresh) or File.new().get_sha256(fresh) != want:
-		dir.remove(fresh)
-		print("[MovieTheatre] yt-dlp update failed, keeping the old one")
+	var local = DIR + "/tmp/" + file_name
+	if not _fetch(d["url"], local) or File.new().get_sha256(local) != want or not _install_tree(local, d["tree"], d["exe"].get_file(), want):
+		dir.remove(local)
+		print("[MovieTheatre] yt-dlp update failed, keeping the old one (", why, ")")
 		return
-	var old = DIR + "/bin/yt-dlp.old.exe"
-	dir.remove(old)
-	if dir.rename(exe, old) != OK:
-		dir.remove(fresh)       # in use right now: next time
-		return
-	if dir.rename(fresh, exe) != OK:
-		dir.rename(old, exe)
-		return
-	dir.remove(old)
+	dir.remove(local)
 	lock.lock()
 	cache.clear()
 	lock.unlock()
@@ -485,7 +571,7 @@ func _ytdlp(video, with_deno):
 		args.append("--no-js-runtimes")
 	args += ["-f", FORMATS, "--print", "TITLE:%(title)s", "--print", "urls", "https://www.youtube.com/watch?v=" + video]
 	var out = []
-	var code = OS.execute(bin_path("yt-dlp.exe"), args, true, out, true)
+	var code = OS.execute(bin_path(YTDLP), args, true, out, true)
 	var text = out[0] if not out.empty() else ""
 	var found = parse_output(text)
 	if found.has("error"):
