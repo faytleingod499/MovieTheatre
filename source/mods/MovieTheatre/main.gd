@@ -5,12 +5,12 @@ extends Node
 #
 # Everything goes through your own Steam lobby member data ("movietheatre"), so it works on any server
 # and nobody can speak for anybody else:
-#   1;<x>;<y>;<z>;<yaw>;<width>;<zone>;<zone owner>;<video id>;<n|l|p|s>;<seconds>;<seq>
+#   1;<x>;<y>;<z>;<yaw>;<width>;<zone>;<zone owner>;<video id>;<n|l|p|s>;<seconds>;<seq>;<title>
 # n nothing, l loading (hold at <seconds>), p playing (<seconds> was true when written), s paused.
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.2.0"
+const VERSION = "1.3.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -51,6 +51,8 @@ var audio = null
 var failed = {}              # "id:video" -> time to try again
 var volume = 0.8
 var watch = true
+var tuned = 0                # 0: the nearest screen; otherwise the owner of the screen I tuned in to
+var list_ids = []            # what the Screens list was last built from
 var button_spot = Vector2(96, 330)
 var next_tools_try = 3.0     # helpers: first look a few seconds after the game starts
 var ytdlp_rechecked = false  # a video failed: look for a newer yt-dlp once
@@ -71,6 +73,7 @@ var rows = {}
 var toast
 var toast_until = 0.0
 var volume_slider
+var screen_list
 var watch_box
 var themed = false
 var locked_hud = null
@@ -152,16 +155,25 @@ func _zone_of(player):
 
 func encode(show, number):
 	var p = show["pos"]
-	return "1;%.2f;%.2f;%.2f;%.3f;%.1f;%s;%d;%s;%s;%.1f;%d" % [p.x, p.y, p.z, show["yaw"], show["width"],
-		show["zone"], show["zone_owner"], show["video"], show["state"], show["at"], number]
+	return "1;%.2f;%.2f;%.2f;%.3f;%.1f;%s;%d;%s;%s;%.1f;%d;%s" % [p.x, p.y, p.z, show["yaw"], show["width"],
+		show["zone"], show["zone_owner"], show["video"], show["state"], show["at"], number, clean_title(show.get("title", ""))]
+
+
+# a film title as shown in the Screens list: one line, no separators or markup, 60 characters at most
+static func clean_title(text):
+	var out = ""
+	for c in str(text):
+		if c.ord_at(0) >= 32 and not c in [";", "[", "]", "\\"]:
+			out += c
+	return out.strip_edges().left(60)
 
 
 # everything here comes from another player: check it all
 static func decode(text):
-	if text.length() > 200:
+	if text.length() > 300:
 		return null
 	var f = text.split(";")
-	if f.size() != 12 or f[0] != "1":
+	if (f.size() != 12 and f.size() != 13) or f[0] != "1":
 		return null
 	for i in [1, 2, 3, 4, 5, 10]:
 		if not f[i].is_valid_float():
@@ -182,7 +194,8 @@ static func decode(text):
 	return {"pos": Vector3(float(f[1]), float(f[2]), float(f[3])), "yaw": float(f[4]),
 		"width": clamp(float(f[5]), MIN_WIDTH, MAX_WIDTH), "zone": f[6], "zone_owner": int(f[7]),
 		"video": f[8], "state": f[9] if f[8] != "" else "n",
-		"at": clamp(float(f[10]), 0.0, MAX_SECONDS), "seq": int(f[11])}
+		"at": clamp(float(f[10]), 0.0, MAX_SECONDS), "seq": int(f[11]),
+		"title": clean_title(f[12]) if f.size() == 13 and f[8] != "" else ""}
 
 
 # where the film should be by now
@@ -281,6 +294,13 @@ func _pick():
 	var player = _my_player()
 	if player == null or not watch:
 		return 0
+	if tuned != 0:
+		if not screens.has(tuned):
+			if not shows.has(tuned):
+				tuned = 0          # taken down or gone: back to the nearest screen
+				_toast("That screen is gone. Back to the nearest one.", 4.0)
+			return 0
+		return tuned if shows[tuned]["state"] != "n" else 0
 	var best = 0
 	var near = HEARD
 	for id in screens:
@@ -321,17 +341,23 @@ func _start_session(id, at):
 
 func _begin():
 	var screen = screens[watching]
-	var player = AudioStreamPlayer3D.new()
+	var player
+	if tuned == watching:
+		# tuned in: like a drive-in's car radio, the sound is with you wherever you stand
+		player = AudioStreamPlayer.new()
+		add_child(player)
+	else:
+		player = AudioStreamPlayer3D.new()
+		player.unit_size = screen.width * 1.6
+		player.max_distance = HEARD + 10.0
+		screen.speaker.add_child(player)
 	var generator = AudioStreamGenerator.new()
 	generator.mix_rate = Stream.RATE
 	generator.buffer_length = 0.4
 	player.stream = generator
-	player.unit_size = screen.width * 1.6
-	player.max_distance = HEARD + 10.0
 	if AudioServer.get_bus_index("SFX") >= 0:
 		player.bus = "SFX"
-	screen.speaker.add_child(player)
-	player.unit_db = linear2db(max(volume, 0.001))
+	_set_volume(player)
 	player.play()
 	audio = player
 	session.start(player.get_stream_playback())
@@ -391,6 +417,8 @@ func _drive(delta):
 			return
 		"ready":
 			screen.show_texture(session.texture)
+			if mine_now:
+				mine["title"] = clean_title(session.title)
 			if mine_now and show["state"] == "l":
 				_begin()
 				_set_state("p", session.start_at)
@@ -438,6 +466,7 @@ func play_link(text):
 	watch = true
 	watch_box.pressed = true
 	mine["video"] = id
+	mine["title"] = ""
 	_set_state("l", 0.0)
 
 
@@ -527,10 +556,11 @@ func confirm_placing():
 	var old = mine
 	_stop_session()
 	mine = {"pos": p["pos"], "yaw": p["yaw"], "width": place_width, "zone": zone[0], "zone_owner": zone[1],
-		"video": "", "state": "n", "at": 0.0, "since": clock}
+		"video": "", "state": "n", "at": 0.0, "since": clock, "title": ""}
 	if old != null:
 		# moving the screen keeps the film
 		mine["video"] = old["video"]
+		mine["title"] = old.get("title", "")
 		if old["video"] != "":
 			var at = old["at"] + (clock - old["since"] if old["state"] == "p" else 0.0)
 			mine["state"] = "s"
@@ -841,8 +871,8 @@ func _build_ui():
 	menu.anchor_right = 0.5
 	menu.anchor_top = 0.18
 	menu.anchor_bottom = 0.18
-	menu.margin_left = -300
-	menu.margin_right = 300
+	menu.margin_left = -320
+	menu.margin_right = 320
 	layer.add_child(menu)
 	var pad = MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -903,6 +933,16 @@ func _build_ui():
 	watch_box.connect("toggled", self, "_on_watch")
 	sound.add_child(watch_box)
 
+	# every screen that is out, to tune in to like a drive-in radio
+	var heading = Label.new()
+	heading.text = "Screens"
+	heading.align = Label.ALIGN_CENTER
+	box.add_child(heading)
+	rows["screens_heading"] = heading
+	screen_list = VBoxContainer.new()
+	screen_list.add_constant_override("separation", 6)
+	box.add_child(screen_list)
+
 	var bottom = _row(box, "bottom")
 	_button(bottom, "Close", "_close_menu")
 
@@ -945,7 +985,78 @@ func _update_menu():
 	rows["controls"].visible = has and ready and mine["video"] != ""
 	if has:
 		rows["pause_button"].text = "Resume" if mine["state"] == "s" else "Pause"
+	_update_screen_list()
 	menu.rect_size = Vector2(menu.rect_size.x, 0)
+
+
+func _name_of(id):
+	if id == _my_id():
+		return "You"
+	var net = _network()
+	var name = ""
+	if net != null and net.has_method("_get_username_from_id"):
+		name = str(net._get_username_from_id(id))
+	if (name == "" or name == "null") and steam != null:
+		name = str(steam.getFriendPersonaName(id))
+	name = clean_title(name).left(20)
+	return name if name != "" and name != "null" else "Someone"
+
+
+func _screen_line(id):
+	var s = shows[id]
+	var what = "nothing on"
+	if s["state"] == "p" or s["state"] == "l":
+		what = s["title"] if s["title"] != "" else "a film"
+	elif s["state"] == "s":
+		what = "paused" + (": " + s["title"] if s["title"] != "" else "")
+	var player = _my_player()
+	var far = ""
+	if player != null:
+		far = "  (%d m)" % int(player.global_transform.origin.distance_to(s["pos"]))
+	if what.length() > 22:
+		what = what.left(21).strip_edges() + "..."
+	return "%s: %s%s" % [_name_of(id), what, far]
+
+
+# the Screens list: "Nearest screen" plus every screen out in this zone; the tuned one is marked
+func _update_screen_list():
+	var ids = screens.keys()
+	ids.sort()
+	var want = [tuned] + ids
+	if want != list_ids:
+		list_ids = want
+		for child in screen_list.get_children():
+			screen_list.remove_child(child)
+			child.queue_free()
+		_add_screen_row(0)
+		for id in ids:
+			_add_screen_row(id)
+	for row in screen_list.get_children():
+		var id = row.get_meta("screen")
+		if id != 0 and shows.has(id):
+			row.get_child(0).text = _screen_line(id)
+	var any = not ids.empty()
+	rows["screens_heading"].visible = any
+	screen_list.visible = any
+
+
+func _add_screen_row(id):
+	var row = HBoxContainer.new()
+	row.set_meta("screen", id)
+	row.add_constant_override("separation", 8)
+	var label = Label.new()
+	label.text = "Nearest screen" if id == 0 else _screen_line(id)
+	label.clip_text = true
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var b = Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.rect_min_size = Vector2(120, 0)
+	b.text = "Tuned in" if tuned == id else "Tune in"
+	b.disabled = tuned == id
+	b.connect("pressed", self, "tune", [id])
+	row.add_child(b)
+	screen_list.add_child(row)
 
 
 func _on_play():
@@ -955,7 +1066,22 @@ func _on_play():
 func _on_volume(value):
 	volume = value
 	if audio != null and is_instance_valid(audio):
-		audio.unit_db = linear2db(max(volume, 0.001))
+		_set_volume(audio)
+
+
+func _set_volume(player):
+	if player is AudioStreamPlayer3D:
+		player.unit_db = linear2db(max(volume, 0.001))
+	else:
+		player.volume_db = linear2db(max(volume, 0.001))
+
+
+func tune(id):
+	if id == tuned:
+		return
+	tuned = id
+	_stop_session()        # restart with the right kind of sound
+	list_ids = []
 
 
 func _on_watch(on):

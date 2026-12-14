@@ -83,6 +83,15 @@ func run():
 	m.feet = feet
 	root.add_child(m)
 	m.mine = {"pos": at, "yaw": 0.0, "width": 14.0, "zone": "main_zone", "zone_owner": -1, "video": "dQw4w9WgXcQ", "state": "s", "at": 30.0, "since": 0.0}
+	var other = {"pos": at + Vector3(30, 0, -20), "yaw": 0.0, "width": 12.0, "zone": "main_zone", "zone_owner": -1, "video": "dQw4w9WgXcQ", "state": "p", "at": 30.0, "seen": 0.0, "seq": 1, "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short"}
+	var own = m.mine.duplicate()
+	own["title"] = "Cozy lake ambience"
+	own["seen"] = 0.0
+	own["seq"] = 1
+	m.mine["title"] = "Cozy lake ambience"
+	m.shows = {1: own, 7: other}
+	m.screens = {1: scr, 7: scr}
+	m.tuned = 7
 	m.themed = true
 	var theme = load("res://Assets/Themes/main.tres")
 	m.menu.theme = theme

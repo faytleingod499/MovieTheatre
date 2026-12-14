@@ -9,6 +9,8 @@ This mod was coded with AI.
 2. **Place a screen**: Up/Down moves it nearer or farther, Left/Right turns it, +/- resizes, Enter places, Esc cancels.
 3. Paste a YouTube link and press **Play**. Pause, skip 30 seconds and Stop are under it.
 
+**Tune in:** when more than one screen is up, the menu lists them all. Press **Tune in** on one to watch it from anywhere, with its sound playing like a car radio. **Nearest screen** plays the closest screen, with the sound coming from it.
+
 Only the player who placed a screen controls it. Everyone who wants to watch needs the mod and the helpers.
 Volume and "Show films" are your own settings.
 

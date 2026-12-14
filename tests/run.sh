@@ -5,4 +5,4 @@ GAME=${GAME:-/home/claude/wf-game/decomp}
 GODOT=${GODOT:-/home/claude/godot/Godot_v3.5.3-stable_linux_headless.64}
 [ -f /tmp/clip.mp4 ] || ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:r=30 -f lavfi -i sine=f=440 -t 40 -c:v libx264 -preset veryfast -c:a aac -y /tmp/clip.mp4
 mkdir -p "$GAME/mods" && ln -sfn "$here/../source/mods/MovieTheatre" "$GAME/mods/MovieTheatre"
-TESTS="$here" timeout 150 "$GODOT" --path "$GAME" -s "$here/e_mt.gd" 2>&1 | grep -E "^(ok|FAIL|SUMMARY|positions|after)|MovieTheatre|mods/" 
+TESTS="$here" timeout 200 "$GODOT" --path "$GAME" -s "$here/e_mt.gd" 2>&1 | grep -E "^(ok|FAIL|SUMMARY|positions|after)|MovieTheatre|mods/" 

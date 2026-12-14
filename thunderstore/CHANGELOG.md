@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+- Tune in, like at a drive-in: the menu lists every screen that's up (who owns it, what's on, how far away). Pick one to watch it and hear it wherever you are. "Nearest screen" plays the closest one, with the sound coming from the screen.
+- Screen owners share their film's title so others can see what's on.
+- Everyone needs 1.3.0 to see each other's screens.
+
 ## 1.2.0
 - The Movies button is now a small glass button with a clapperboard, like our other mods. Drag it to move it; its spot is saved.
 

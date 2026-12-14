@@ -28,3 +28,5 @@ func _write_member(text):
 	lobby_data[me] = text
 func _read_member(id):
 	return lobby_data.get(id, "")
+func _name_of(id):
+	return "You" if id == me else "Player %d" % id

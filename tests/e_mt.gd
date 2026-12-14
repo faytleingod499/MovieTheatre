@@ -44,7 +44,7 @@ func make(id, lobby, at):
 func run():
 	if OS.get_environment("MT_PCK") != "":
 		print("ok pck ", ProjectSettings.load_resource_pack(OS.get_environment("MT_PCK")))
-	create_timer(130).connect("timeout", self, "_watchdog")
+	create_timer(170).connect("timeout", self, "_watchdog")
 	Tools = load("res://mods/MovieTheatre/tools.gd")
 	# links
 	var id = "dQw4w9WgXcQ"
@@ -109,6 +109,28 @@ func run():
 	var c = make(3, lobby, Vector3(-3, 0, 0))
 	yield(wait(11.0), "completed")
 	ok(c.session != null and c.session.state == "playing" and abs(c.session.position() - a.session.position()) < 2.0, "late joiner catches up (%s vs %.1f)" % [c.session.position() if c.session else "none", a.session.position()])
+	# a second screen, put up by c; b is nearer to a's
+	c.place_distance = 40.0
+	c.start_placing()
+	c.confirm_placing()
+	c.play_link("abcdefghijk")
+	a.play_link(id)
+	yield(wait(9.0), "completed")
+	ok(b.screens.has(3) and b.watching == 1, "two screens: the nearest plays")
+	ok(b.shows[1]["title"] == "Test film " + id, "owner's film title shared")
+	b.tune(3)
+	yield(wait(9.0), "completed")
+	ok(b.watching == 3 and b.session != null and b.session.state == "playing", "tuned in to the farther screen")
+	ok(b.audio is AudioStreamPlayer and not (b.audio is AudioStreamPlayer3D), "tuned in: sound like a car radio")
+	b._update_screen_list()
+	ok(b.screen_list.get_child_count() == 3 and b.screen_list.get_child(2).get_child(1).text == "Tuned in", "screens list marks the tuned one")
+	print("line: ", b.screen_list.get_child(1).get_child(0).text)
+	c.remove_screen()
+	yield(wait(2.0), "completed")
+	ok(b.tuned == 0 and b.watching == 1, "screen taken down: back to the nearest")
+	b.tune(0)
+	ok(a.decode("1;0;0;0;0;12;main_zone;-1;" + id + ";p;5;1;Hi [b]x;y") == null, "extra fields refused")
+	ok(a.decode("1;0;0;0;0;12;main_zone;-1;" + id + ";p;5;1;Hi [b]x\\" + "")["title"] == "Hi bx", "title cleaned")
 	c.feet.global_transform.origin = Vector3(500, 0, 0)
 	yield(wait(1.0), "completed")
 	ok(c.session == null, "walking far away stops the download")
