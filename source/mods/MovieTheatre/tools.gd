@@ -17,6 +17,8 @@ const DOWNLOADS = [
 		"sums": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256"},
 ]
 const CACHE_SECONDS = 3600
+const STAMP = DIR + "/ytdlp_checked"
+const CHECK_EVERY = 3 * 86400     # look for a newer yt-dlp every 3 days
 
 var progress = ""
 var error = ""
@@ -45,14 +47,32 @@ func downloading():
 	return thread.is_alive()
 
 
-func download():
+# installs what is missing, then looks for a newer yt-dlp when it is due (or when asked: force_check)
+func download(force_check = false):
 	if downloading():
 		return
 	if thread.is_active():
 		thread.wait_to_finish()
 	error = ""
 	progress = "Starting..."
-	thread.start(self, "_download")
+	thread.start(self, "_download", force_check)
+
+
+# true when it's time to look for a newer yt-dlp
+func needs_check():
+	var f = File.new()
+	if f.open(STAMP, File.READ) != OK:
+		return true
+	var at = f.get_as_text().strip_edges()
+	f.close()
+	return not at.is_valid_integer() or OS.get_unix_time() - int(at) > CHECK_EVERY
+
+
+func _stamp():
+	var f = File.new()
+	if f.open(STAMP, File.WRITE) == OK:
+		f.store_string(str(OS.get_unix_time()))
+		f.close()
 
 
 func join():
@@ -103,7 +123,7 @@ func _find(folder, name):
 	return ""
 
 
-func _download(_unused):
+func _download(force_check):
 	var dir = Directory.new()
 	dir.make_dir_recursive(DIR + "/bin")
 	dir.make_dir_recursive(DIR + "/tmp")
@@ -117,7 +137,8 @@ func _download(_unused):
 		var local = DIR + "/tmp/" + file_name
 		var sums = local + ".sums"
 		if not _fetch(d["url"], local) or not _fetch(d["sums"], sums):
-			error = "Could not download %s. Check your connection and try again." % d["name"]
+			error = "Could not download %s. Trying again soon." % d["name"]
+			print("[MovieTheatre] ", error)
 			return
 		var f = File.new()
 		f.open(sums, File.READ)
@@ -125,7 +146,8 @@ func _download(_unused):
 		f.close()
 		if want == "" or File.new().get_sha256(local) != want:
 			dir.remove(local)
-			error = "%s did not match its published checksum, so it was thrown away. Try again." % d["name"]
+			error = "%s did not match its published checksum, so it was thrown away. Trying again soon." % d["name"]
+			print("[MovieTheatre] ", error)
 			return
 		if file_name.ends_with(".zip"):
 			progress = "Unpacking %s..." % d["name"]
@@ -135,14 +157,62 @@ func _download(_unused):
 			OS.execute(_system("tar.exe"), ["-xf", ProjectSettings.globalize_path(local), "-C", ProjectSettings.globalize_path(unpacked)], true, out, true)
 			var found = _find(unpacked, d["exe"])
 			if found == "" or dir.rename(found, DIR + "/bin/" + d["exe"]) != OK:
-				error = "Could not unpack %s." % d["name"]
+				error = "Could not unpack %s. Trying again soon." % d["name"]
+				print("[MovieTheatre] ", error)
 				return
 			_remove_tree(unpacked)
 			dir.remove(local)
 		else:
 			dir.rename(local, DIR + "/bin/" + d["exe"])
 		dir.remove(sums)
+		if d["exe"] == "yt-dlp.exe":
+			_stamp()
+		print("[MovieTheatre] installed ", d["name"])
+	if force_check or needs_check():
+		progress = "Checking for a newer yt-dlp..."
+		_refresh_ytdlp()
 	progress = "Ready."
+
+
+# replaces yt-dlp when its makers have published a different one; a failure leaves the old one working
+func _refresh_ytdlp():
+	var d = DOWNLOADS[0]
+	var dir = Directory.new()
+	var exe = DIR + "/bin/yt-dlp.exe"
+	var sums = DIR + "/tmp/yt-dlp.sums"
+	if not _fetch(d["sums"], sums):
+		print("[MovieTheatre] could not check for a newer yt-dlp")
+		return
+	var f = File.new()
+	f.open(sums, File.READ)
+	var want = expected_hash(f.get_as_text(), "yt-dlp.exe")
+	f.close()
+	dir.remove(sums)
+	if want == "":
+		return
+	if File.new().get_sha256(exe) == want:
+		_stamp()
+		return
+	progress = "Updating yt-dlp..."
+	var fresh = DIR + "/tmp/yt-dlp.exe"
+	if not _fetch(d["url"], fresh) or File.new().get_sha256(fresh) != want:
+		dir.remove(fresh)
+		print("[MovieTheatre] yt-dlp update failed, keeping the old one")
+		return
+	var old = DIR + "/bin/yt-dlp.old.exe"
+	dir.remove(old)
+	if dir.rename(exe, old) != OK:
+		dir.remove(fresh)       # in use right now: next time
+		return
+	if dir.rename(fresh, exe) != OK:
+		dir.rename(old, exe)
+		return
+	dir.remove(old)
+	lock.lock()
+	cache.clear()
+	lock.unlock()
+	_stamp()
+	print("[MovieTheatre] yt-dlp updated")
 
 
 func _remove_tree(folder):
@@ -160,12 +230,6 @@ func _remove_tree(folder):
 		item = dir.get_next()
 	dir.list_dir_end()
 	dir.remove(folder)
-
-
-# fetch a fresh yt-dlp (YouTube changes break old ones)
-func forget_ytdlp():
-	Directory.new().remove(DIR + "/bin/yt-dlp.exe")
-	cache.clear()
 
 
 # --- links ---

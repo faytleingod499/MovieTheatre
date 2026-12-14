@@ -7,6 +7,10 @@ class FakeTools:
 	extends "res://mods/MovieTheatre/tools.gd"
 	func installed():
 		return true
+	func needs_check():
+		return false
+	func download(_force = false):
+		pass
 	func ffmpeg():
 		return "/usr/local/bin/ffmpeg"
 	func resolve(video):

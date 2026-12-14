@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.0.0"
+const VERSION = "1.1.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -51,6 +51,8 @@ var audio = null
 var failed = {}              # "id:video" -> time to try again
 var volume = 0.8
 var watch = true
+var next_tools_try = 3.0     # helpers: first look a few seconds after the game starts
+var ytdlp_rechecked = false  # a video failed: look for a newer yt-dlp once
 
 # placing
 var ghost = null
@@ -373,6 +375,10 @@ func _drive(delta):
 		"error":
 			_toast("Movie Theatre: " + session.error, 8.0)
 			failed[retry_key] = clock + 30.0
+			if not ytdlp_rechecked and not tools.downloading():
+				# YouTube may have changed: get the newest yt-dlp before the retry
+				ytdlp_rechecked = true
+				tools.download(true)
 			_stop_session()
 			if mine_now:
 				_set_state("n", 0.0)
@@ -419,7 +425,7 @@ func play_link(text):
 		_toast("That doesn't look like a YouTube link.", 4.0)
 		return
 	if not tools.installed():
-		_toast("Download the helpers first.", 4.0)
+		_toast("Still getting the video helpers ready (one time, about 250 MB). Try again in a minute.", 5.0)
 		return
 	failed.clear()
 	_stop_session()
@@ -586,6 +592,7 @@ func _input(event):
 
 func _process(delta):
 	clock += delta
+	_tick_tools()
 	var player = _my_player()
 	button.visible = player != null and _hud() != null and _hud().get("hud_hidden") != true
 	if player == null:
@@ -612,6 +619,20 @@ func _process(delta):
 		toast.visible = false
 	if menu.visible:
 		_update_menu()
+
+
+# the helpers download and update by themselves, in the background, from the start of the game
+func _tick_tools():
+	if clock < next_tools_try or tools.downloading():
+		return
+	if not tools.installed():
+		tools.download()
+		next_tools_try = clock + 120.0
+	elif tools.needs_check():
+		tools.download()
+		next_tools_try = clock + 1800.0
+	else:
+		next_tools_try = clock + 600.0
 
 
 # --- the screen furniture ---
@@ -738,7 +759,6 @@ func _build_ui():
 	status.rect_min_size = Vector2(560, 0)
 	box.add_child(status)
 
-	_button(_row(box, "helpers"), "Download the helpers (about 250 MB, once)", "_on_download")
 
 	var place = _row(box, "place")
 	rows["place_button"] = _button(place, "Place a screen", "start_placing")
@@ -781,7 +801,6 @@ func _build_ui():
 	sound.add_child(watch_box)
 
 	var bottom = _row(box, "bottom")
-	rows["update_button"] = _button(bottom, "Update yt-dlp (if videos stop working)", "_on_update")
 	_button(bottom, "Close", "_close_menu")
 
 	toast = Label.new()
@@ -797,15 +816,15 @@ func _build_ui():
 
 
 func _update_menu():
-	var ready = tools.installed() and not tools.downloading()
+	var ready = tools.installed()
 	var has = mine != null
 	var text
-	if tools.downloading():
-		text = tools.progress
-	elif tools.error != "":
+	if not tools.installed() and tools.downloading():
+		text = "Getting the video helpers ready (one time, about 250 MB): " + tools.progress
+	elif not tools.installed() and tools.error != "":
 		text = tools.error
-	elif not ready:
-		text = "Films need yt-dlp, ffmpeg and Deno. They are downloaded from their makers on GitHub."
+	elif not tools.installed():
+		text = "Getting the video helpers ready..."
 	elif session != null and session.state == "loading":
 		text = "Loading the film..."
 	elif session != null and session.title != "":
@@ -817,30 +836,17 @@ func _update_menu():
 	else:
 		text = "Place a screen to start your own show."
 	status.text = text
-	rows["helpers"].visible = not ready
 	rows["place_button"].text = "Move my screen" if has else "Place a screen"
 	rows["remove_button"].visible = has
-	rows["link"].visible = has and ready
+	rows["link"].visible = has
 	rows["controls"].visible = has and ready and mine["video"] != ""
 	if has:
 		rows["pause_button"].text = "Resume" if mine["state"] == "s" else "Pause"
-	rows["update_button"].visible = ready
 	menu.rect_size = Vector2(menu.rect_size.x, 0)
-
-
-func _on_download():
-	tools.download()
 
 
 func _on_play():
 	play_link(link.text)
-
-
-func _on_update():
-	stop_film()
-	_stop_session()
-	tools.forget_ytdlp()
-	tools.download()
 
 
 func _on_volume(value):
