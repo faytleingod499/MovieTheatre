@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.4.1"
+const VERSION = "1.4.2"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -92,7 +92,7 @@ func _ready():
 		steam = Engine.get_singleton("Steam")
 	_load_config()
 	_build_ui()
-	print("[MovieTheatre] version ", VERSION)
+	print("[MovieTheatre] version ", VERSION, "; wine: ", "yes" if Tools.wine() else "no")
 
 
 func _exit_tree():

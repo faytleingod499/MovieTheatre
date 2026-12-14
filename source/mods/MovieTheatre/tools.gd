@@ -468,7 +468,40 @@ static func _short_error(text):
 	for line in text.split("\n"):
 		if line.begins_with("ERROR:"):
 			return line.substr(6).strip_edges().left(140)
-	return "YouTube did not give a playable video. Try updating the helpers."
+	return "YouTube didn't give a playable video. The details are in the game's log."
+
+
+# any video YouTube offers, smallest fuss first: separate picture+sound over plain https, then a single
+# file, then HLS streams (ffmpeg reads those too)
+const FORMATS = "bv*[height<=480][protocol^=http]+ba[protocol^=http]/b[height<=480][protocol^=http]/bv*[height<=480]+ba/b[height<=480]/b"
+var deno_checked = false
+
+
+func _ytdlp(video, with_deno):
+	var args = ["--ignore-config", "--no-playlist", "--no-warnings"]
+	if with_deno:
+		args += ["--js-runtimes", "deno:" + bin_path("deno.exe")]
+	else:
+		args.append("--no-js-runtimes")
+	args += ["-f", FORMATS, "--print", "TITLE:%(title)s", "--print", "urls", "https://www.youtube.com/watch?v=" + video]
+	var out = []
+	var code = OS.execute(bin_path("yt-dlp.exe"), args, true, out, true)
+	var text = out[0] if not out.empty() else ""
+	var found = parse_output(text)
+	if found.has("error"):
+		print("[MovieTheatre] yt-dlp %s Deno failed for %s (exit %d): %s" % ["with" if with_deno else "without", video, code, text.strip_edges().replace("\r", "").replace("\n", " | ").left(700)])
+		if with_deno and not deno_checked:
+			deno_checked = true
+			var d = []
+			var dc = OS.execute(bin_path("deno.exe"), ["--version"], true, d, true)
+			print("[MovieTheatre] deno --version (exit %d): %s; wine: %s" % [dc, (d[0] if not d.empty() else "").strip_edges().replace("\n", " | ").left(200), "yes" if wine() else "no"])
+	elif not with_deno:
+		print("[MovieTheatre] video found without Deno")
+	return found
+
+
+static func wine():
+	return File.new().file_exists("C:/windows/system32/winecfg.exe") or OS.get_environment("WINEPREFIX") != "" or OS.get_environment("STEAM_COMPAT_DATA_PATH") != ""
 
 
 # called from a playback thread
@@ -480,13 +513,12 @@ func resolve(video):
 	lock.unlock()
 	if known != null and OS.get_unix_time() - known["at"] < CACHE_SECONDS:
 		return known["found"]
-	var args = ["--ignore-config", "--no-playlist", "--no-warnings", "--js-runtimes", "deno:" + bin_path("deno.exe"),
-		"-f", "bv*[height<=480][protocol^=http]+ba[protocol^=http]/b[height<=480]",
-		"--print", "TITLE:%(title)s", "--print", "urls",
-		"https://www.youtube.com/watch?v=" + video]
-	var out = []
-	OS.execute(bin_path("yt-dlp.exe"), args, true, out, true)
-	var found = parse_output(out[0] if not out.empty() else "")
+	var found = _ytdlp(video, true)
+	if found.has("error"):
+		# Deno may not run (seen under Proton/Wine): YouTube still gives some videos without it
+		var second = _ytdlp(video, false)
+		if not second.has("error"):
+			found = second
 	if not found.has("error"):
 		lock.lock()
 		cache[video] = {"at": OS.get_unix_time(), "found": found}

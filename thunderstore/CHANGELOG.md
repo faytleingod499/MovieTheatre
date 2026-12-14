@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2
+- Better chances on Steam Deck, Linux and Proton: if a video won't load, it tries again without Deno, and accepts more of YouTube's stream types.
+- When a video fails, the log now shows exactly what yt-dlp said.
+
 ## 1.4.1
 - Fixed "Could not download yt-dlp" on some PCs: the helpers are now downloaded and unzipped by the game itself, without Windows' curl.exe or tar.exe (those are only a backup now).
 - If a download still fails, the log says why.
