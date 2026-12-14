@@ -1,0 +1,9 @@
+{
+    "name": "MovieTheatre",
+    "version_number": "1.0.0",
+    "website_url": "https://github.com/faytleingod499/MovieTheatre",
+    "description": "Put a drive-in screen anywhere, even on the lake, and play YouTube videos on it for everyone with the mod. Downloads yt-dlp, ffmpeg and Deno. Windows. This mod was coded with AI.",
+    "dependencies": [
+        "NotNet-GDWeave-2.0.14"
+    ]
+}

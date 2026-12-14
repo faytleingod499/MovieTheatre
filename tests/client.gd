@@ -1,0 +1,26 @@
+extends "res://mods/MovieTheatre/main.gd"
+var lobby_data = {}       # shared between the two test clients
+var me = 1
+var feet = null
+
+class FakeTools:
+	extends "res://mods/MovieTheatre/tools.gd"
+	func installed():
+		return true
+	func ffmpeg():
+		return "/usr/local/bin/ffmpeg"
+	func resolve(video):
+		return {"title": "Test film " + video, "urls": ["/tmp/clip.mp4"]}
+
+func _ready():
+	tools = FakeTools.new()
+func _lobby():
+	return 99
+func _my_id():
+	return me
+func _my_player():
+	return feet
+func _write_member(text):
+	lobby_data[me] = text
+func _read_member(id):
+	return lobby_data.get(id, "")

@@ -1,0 +1,33 @@
+# Movie Theatre
+
+A big white drive-in screen you can put anywhere, including out on the lake, with YouTube on it.
+
+This mod was coded with AI.
+
+## How to use
+1. Press **M** or the **Movies** button.
+2. The first time, press **Download the helpers**.
+3. **Place a screen**: Up/Down moves it nearer or farther, Left/Right turns it, +/- resizes, Enter places, Esc cancels.
+4. Paste a YouTube link and press **Play**. Pause, skip 30 seconds and Stop are under it.
+
+Only the player who placed a screen controls it. Everyone who wants to watch needs the mod and the helpers.
+Volume and "Show films" are your own settings.
+
+## What it downloads, and what it connects to
+The button fetches these from their makers' GitHub releases (about 250 MB to download, more once unpacked),
+checks each against its published SHA-256, and keeps them in
+`%APPDATA%\Godot\app_userdata\webfishing_2_newver\movietheatre`:
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+- [Deno](https://github.com/denoland/deno) (yt-dlp needs it for YouTube)
+- [ffmpeg](https://github.com/BtbN/FFmpeg-Builds) (LGPL build)
+
+While a film runs, your PC connects to YouTube itself. When someone else plays a video on their screen near you,
+your PC loads it too; untick **Show films** if you don't want that. Only the video's ID is shared between players.
+
+## Limits
+- Windows only.
+- 640x360 picture.
+- YouTube changes break yt-dlp now and then. Press **Update yt-dlp**.
+- Live, private and age-restricted videos may not play.
+- Fetching videos this way is against YouTube's Terms of Service. Use it at your own risk.
