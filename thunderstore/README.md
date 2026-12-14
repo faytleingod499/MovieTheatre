@@ -5,7 +5,7 @@ A big white drive-in screen you can put anywhere, including out on the lake, wit
 This mod was coded with AI.
 
 ## How to use
-1. Press **M** or the **Movies** button.
+1. Press **M** or click the clapperboard button (drag it to move it).
 2. **Place a screen**: Up/Down moves it nearer or farther, Left/Right turns it, +/- resizes, Enter places, Esc cancels.
 3. Paste a YouTube link and press **Play**. Pause, skip 30 seconds and Stop are under it.
 

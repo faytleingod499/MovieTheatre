@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.1.0"
+const VERSION = "1.2.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -51,6 +51,7 @@ var audio = null
 var failed = {}              # "id:video" -> time to try again
 var volume = 0.8
 var watch = true
+var button_spot = Vector2(96, 330)
 var next_tools_try = 3.0     # helpers: first look a few seconds after the game starts
 var ytdlp_rechecked = false  # a video failed: look for a newer yt-dlp once
 
@@ -73,6 +74,11 @@ var volume_slider
 var watch_box
 var themed = false
 var locked_hud = null
+var btn_hover = false
+var btn_pressed = false
+var btn_dragging = false
+var press_pos = Vector2()
+var drag_offset = Vector2()
 
 
 func _ready():
@@ -545,6 +551,25 @@ func cancel_placing():
 
 
 func _input(event):
+	if btn_pressed:
+		if event is InputEventMouseMotion:
+			if not btn_dragging and event.position.distance_to(press_pos) > 4.0:
+				btn_dragging = true
+			if btn_dragging:
+				var area = get_viewport().get_visible_rect().size
+				var pos = event.position + drag_offset
+				pos.x = clamp(pos.x, 0, max(0, area.x - button.rect_size.x))
+				pos.y = clamp(pos.y, 0, max(0, area.y - button.rect_size.y))
+				button.rect_position = pos
+		elif event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+			btn_pressed = false
+			if btn_dragging:
+				btn_dragging = false
+				button_spot = button.rect_position
+				_save_config()
+			else:
+				_toggle_menu()
+		return
 	if not (event is InputEventKey) or not event.pressed:
 		return
 	if ghost != null:
@@ -665,6 +690,7 @@ func _unlock():
 
 func _open_menu():
 	menu.visible = true
+	button.update()
 	_lock()
 	_update_menu()
 
@@ -672,9 +698,80 @@ func _open_menu():
 func _close_menu():
 	if menu != null and menu.visible:
 		menu.visible = false
+		button.update()
 		link.release_focus()
 		_save_config()
 		_unlock()
+
+
+func _on_button_input(event):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and event.pressed:
+		btn_pressed = true
+		btn_dragging = false
+		press_pos = event.global_position
+		drag_offset = button.rect_position - press_pos
+		button.accept_event()
+
+
+func _on_button_hover(inside):
+	btn_hover = inside
+	button.update()
+
+
+func _glass(fill, edge, radius, shadow):
+	var box = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(radius)
+	box.shadow_color = Color(0, 0, 0, 0.3)
+	box.shadow_size = shadow
+	return box
+
+
+# a clapperboard with its top stick lifted a little
+func _draw_button():
+	var box = button.rect_size
+	var fill = Color(0.3, 1.0, 1.0, 0.30 if btn_hover else 0.16)
+	if menu.visible:
+		fill = Color(0.3, 1.0, 1.0, 0.45)
+	button.draw_style_box(_glass(fill, Color(0.55, 1.0, 1.0, 0.8 if btn_hover else 0.5), 8, 0), Rect2(Vector2(), box))
+	var white = Color(1, 1, 1, 0.95)
+	var dark = Color(0.06, 0.12, 0.18, 0.95)
+	# the slate
+	button.draw_rect(Rect2(8, 15, 19, 13), white)
+	button.draw_rect(Rect2(8, 15, 19, 4), dark)
+	for i in range(3):
+		var x = 10.0 + i * 6.0
+		button.draw_colored_polygon(PoolVector2Array([Vector2(x, 15), Vector2(x + 3, 15), Vector2(x + 1.5, 19), Vector2(x - 1.5, 19)]), white)
+	button.draw_line(Vector2(10, 23), Vector2(25, 23), Color(0.06, 0.12, 0.18, 0.5), 1.0)
+	# the stick, hinged at the slate's top left corner and opened about 20 degrees
+	var hinge = Vector2(8, 14)
+	var turn = deg2rad(-20.0)
+	var stick = []
+	for p in [Vector2(0, 0), Vector2(19, 0), Vector2(19, -4), Vector2(0, -4)]:
+		stick.append(hinge + p.rotated(turn))
+	button.draw_colored_polygon(PoolVector2Array(stick), dark)
+	for i in range(3):
+		var x = 2.0 + i * 6.0
+		var stripe = []
+		for p in [Vector2(x, 0), Vector2(x + 3, 0), Vector2(x + 4.5, -4), Vector2(x + 1.5, -4)]:
+			stripe.append(hinge + p.rotated(turn))
+		button.draw_colored_polygon(PoolVector2Array(stripe), white)
+	button.draw_circle(hinge + Vector2(0.5, -0.5), 1.4, white)
+
+
+func _add_tooltip(control, header, body):
+	var path = "res://Scenes/Singletons/Tooltips/tooltip_node.tscn"
+	var scene = load(path) if ResourceLoader.exists(path) else null
+	if scene == null or get_node_or_null("/root/Tooltip") == null:
+		control.hint_tooltip = header
+		return
+	var tip = scene.instance()
+	tip.header = "[color=#6a4420]" + header + "[/color]"
+	tip.body = body
+	tip.mouse_filter = Control.MOUSE_FILTER_PASS
+	control.add_child(tip)
 
 
 func _toggle_menu():
@@ -697,7 +794,7 @@ func _apply_theme():
 	var main = hud.get_node_or_null("main") if hud != null else null
 	if main != null and main.theme != null:
 		themed = true
-		for c in [button, menu, toast]:
+		for c in [menu, toast]:
 			c.theme = main.theme
 
 
@@ -724,13 +821,19 @@ func _build_ui():
 	layer.layer = 8
 	add_child(layer)
 
-	button = Button.new()
-	button.text = "Movies"
-	button.focus_mode = Control.FOCUS_NONE
-	button.rect_position = Vector2(16, 260)
+	# the same 34 px glass button as the other mods (Plushie's look), with a clapperboard on it
+	button = Control.new()
+	button.rect_size = Vector2(34, 34)
+	button.rect_min_size = Vector2(34, 34)
+	button.rect_position = button_spot
+	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	button.visible = false
-	button.connect("pressed", self, "_toggle_menu")
+	button.connect("draw", self, "_draw_button")
+	button.connect("gui_input", self, "_on_button_input")
+	button.connect("mouse_entered", self, "_on_button_hover", [true])
+	button.connect("mouse_exited", self, "_on_button_hover", [false])
 	layer.add_child(button)
+	_add_tooltip(button, "Movie Theatre", "Click (or press M) to place a screen and play films. Drag to move this button")
 
 	menu = PanelContainer.new()
 	menu.visible = false
@@ -869,10 +972,12 @@ func _load_config():
 	f.close()
 	if typeof(data) == TYPE_DICTIONARY:
 		volume = clamp(float(data.get("volume", volume)), 0.0, 1.0)
+		if data.has("x") and data.has("y"):
+			button_spot = Vector2(clamp(float(data["x"]), 0, 1880), clamp(float(data["y"]), 0, 1040))
 
 
 func _save_config():
 	var f = File.new()
 	if f.open(CONFIG_PATH, File.WRITE) == OK:
-		f.store_string(JSON.print({"volume": volume}))
+		f.store_string(JSON.print({"volume": volume, "x": button_spot.x, "y": button_spot.y}))
 		f.close()
