@@ -18,7 +18,7 @@ func _init():
 	g.buffer_length = 0.3
 	p.stream = g
 	get_root().add_child(p)
-	s.open("/tmp/clip.mp4", 10.0, "/usr/local/bin/ffmpeg", R.new())
+	s.open("/tmp/clip90.mp4", 10.0, "/usr/local/bin/ffmpeg", R.new())
 
 func _idle(delta):
 	t += delta

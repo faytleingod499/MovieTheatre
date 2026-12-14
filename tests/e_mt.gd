@@ -44,7 +44,7 @@ func make(id, lobby, at):
 func run():
 	if OS.get_environment("MT_PCK") != "":
 		print("ok pck ", ProjectSettings.load_resource_pack(OS.get_environment("MT_PCK")))
-	create_timer(170).connect("timeout", self, "_watchdog")
+	create_timer(300).connect("timeout", self, "_watchdog")
 	Tools = load("res://mods/MovieTheatre/tools.gd")
 	# links
 	var id = "dQw4w9WgXcQ"
@@ -96,7 +96,11 @@ func run():
 	a._input(click)
 	ok(a.ghost == null and a.mine != null, "click places")
 	yield(wait(1.0), "completed")
-	ok(a.screens.has(1) and b.screens.has(1), "both see the screen")
+	ok(a.screens.has(1) and not b.screens.has(1), "someone else's screen stays hidden until you tune in")
+	b._update_screen_list()
+	ok(b.screen_list.get_child_count() == 1 and b.screen_list.get_child(0).get_child(1).text == "Tune in", "but it is in the list")
+	b.tune(1)
+	ok(b.screens.has(1), "tuning in makes it appear")
 	ok(a.screens[1].global_transform.origin.distance_to(b.screens[1].global_transform.origin) < 0.05, "in the same place")
 	ok(b.mine == null, "the watcher owns nothing")
 	b.play_link(id)
@@ -104,9 +108,11 @@ func run():
 	ok(a.mine["video"] == "" and not lobby.has(2), "the watcher cannot control it")
 
 	a.play_link("https://youtu.be/" + id)
+	ok(a.tuned == 1, "playing a film tunes the owner in to their own screen")
 	yield(wait(9.0), "completed")
 	ok(a.session != null and a.session.state == "playing", "owner playing")
 	ok(b.session != null and b.session.state == "playing", "watcher playing")
+	ok(b.audio is AudioStreamPlayer and not (b.audio is AudioStreamPlayer3D), "the same sound from every side")
 	ok(a.screens[1].picture.visible and b.screens[1].picture.visible, "picture on both")
 	print("positions ", a.session.position(), " ", b.session.position())
 	ok(abs(a.session.position() - b.session.position()) < 1.5, "in step")
@@ -125,28 +131,59 @@ func run():
 
 	# a late joiner comes in the middle of the film
 	var c = make(3, lobby, Vector3(-3, 0, 0))
+	yield(wait(2.0), "completed")
+	ok(not c.screens.has(1) and c.session == null, "a late joiner sees nothing until tuning in")
+	c.tune(1)
 	yield(wait(11.0), "completed")
 	ok(c.session != null and c.session.state == "playing" and abs(c.session.position() - a.session.position()) < 2.0, "late joiner catches up (%s vs %.1f)" % [c.session.position() if c.session else "none", a.session.position()])
-	# a second screen, put up by c; b is nearer to a's
+	# a second screen, put up by c
 	c.place_distance = 40.0
 	c.start_placing()
 	c.confirm_placing()
 	c.play_link("abcdefghijk")
 	a.play_link(id)
 	yield(wait(9.0), "completed")
-	ok(b.screens.has(3) and b.watching == 1, "two screens: the nearest plays")
+	ok(c.tuned == 3 and not c.screens.has(1), "c watches its own screen now; a's is hidden for c")
+	ok(b.screens.has(1) and not b.screens.has(3) and b.watching == 1, "two screens up: b sees only the one it tuned in to")
 	ok(b.shows[1]["title"] == "Test film " + id, "owner's film title shared")
 	b.tune(3)
 	yield(wait(9.0), "completed")
-	ok(b.watching == 3 and b.session != null and b.session.state == "playing", "tuned in to the farther screen")
-	ok(b.audio is AudioStreamPlayer and not (b.audio is AudioStreamPlayer3D), "tuned in: sound like a car radio")
+	ok(b.watching == 3 and b.session != null and b.session.state == "playing" and b.screens.has(3) and not b.screens.has(1), "switching shows the new screen and hides the old")
 	b._update_screen_list()
-	ok(b.screen_list.get_child_count() == 3 and b.screen_list.get_child(2).get_child(1).text == "Tuned in", "screens list marks the tuned one")
+	var labels = []
+	for row in b.screen_list.get_children():
+		labels.append([row.get_meta("screen"), row.get_child(1).text])
+	ok(labels == [[1, "Tune in"], [3, "Close"]], "list: Close on the one you watch (%s)" % [labels])
 	print("line: ", b.screen_list.get_child(1).get_child(0).text)
 	c.remove_screen()
 	yield(wait(2.0), "completed")
-	ok(b.tuned == 0 and b.watching == 1, "screen taken down: back to the nearest")
+	ok(b.tuned == 0 and b.watching == 0 and b.session == null and b.screens.empty(), "screen taken down: watching nothing")
+	b.tune(1)
+	yield(wait(1.0), "completed")
+	b._update_screen_list()
+	b.screen_list.get_child(0).get_child(1).emit_signal("pressed")
+	yield(wait(1.0), "completed")
+	ok(b.tuned == 0 and b.session == null and not b.screens.has(1), "Close stops watching and hides the screen")
+	b.tune(1)
+	yield(wait(9.0), "completed")
+	ok(b.audio != null and b.audio.bus == "MovieTheatre" and AudioServer.get_bus_send(AudioServer.get_bus_index("MovieTheatre")) == "Master", "the film has its own sound channel")
+	var music = AudioServer.get_bus_index("Music")
+	var fade = AudioServer.get_bus_index("FadeBus")
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("DeadBus"), true)     # muted by someone else
+	b.mute_box.pressed = true
+	yield(wait(0.3), "completed")
+	ok(AudioServer.is_bus_mute(music) and AudioServer.is_bus_mute(fade) and not AudioServer.is_bus_mute(0) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("MovieTheatre")), "Mute other sounds: music and effects off, the film and Master on")
 	b.tune(0)
+	yield(wait(0.3), "completed")
+	ok(not AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(fade), "closing the film gives the sounds back")
+	ok(AudioServer.is_bus_mute(AudioServer.get_bus_index("DeadBus")), "a channel muted by someone else stays as it was")
+	b.tune(1)
+	yield(wait(9.0), "completed")
+	ok(AudioServer.is_bus_mute(music), "watching again mutes them again")
+	b.mute_box.pressed = false
+	yield(wait(0.3), "completed")
+	ok(not AudioServer.is_bus_mute(music), "unticking gives them back")
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("DeadBus"), false)
 	ok(b.volume == 1.0 and b.volume_slider.max_value == 2.0 and b.volume_label.text == "100%", "volume starts at 100%, goes to 200%")
 	b.volume_slider.value = 2.0
 	ok(b.volume_label.text == "200%", "200% shown")
@@ -160,11 +197,9 @@ func run():
 	b.volume_slider.value = 1.0
 	ok(a.decode("1;0;0;0;0;12;main_zone;-1;" + id + ";p;5;1;Hi [b]x;y") == null, "extra fields refused")
 	ok(a.decode("1;0;0;0;0;12;main_zone;-1;" + id + ";p;5;1;Hi [b]x\\" + "")["title"] == "Hi bx", "title cleaned")
-	c.feet.global_transform.origin = Vector3(500, 0, 0)
-	yield(wait(1.0), "completed")
-	ok(c.session == null, "walking far away stops the download")
-	# the film is 40 s: run it to its end
-	a.seek(36.0 - a.my_position())
+	yield(wait(9.0), "completed")
+	# the film is 90 s: run it to its end
+	a.seek(86.0 - a.my_position())
 	yield(wait(9.0), "completed")
 	ok(a.mine["state"] == "n" and a.mine["video"] == "", "film ends by itself")
 	ok(b.session == null and not b.screens[1].picture.visible, "white screen again")

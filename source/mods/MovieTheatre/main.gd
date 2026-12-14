@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.5.0"
+const VERSION = "1.6.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -18,7 +18,6 @@ const Screen = preload("res://mods/MovieTheatre/screen.gd")
 const POPUP_ID = "MOVIETHEATRE"
 const MENU_KEY = KEY_M
 const CONFIG_PATH = "user://movietheatre.json"
-const HEARD = 100.0          # how close you have to be for a video to run
 const LEAD = 7.0             # a viewer starts this far ahead and waits, to cover loading
 const DRIFT = 5.0            # further out than this and the viewer starts over
 const REPEAT = 4.0           # how often the owner says where the film is
@@ -51,8 +50,11 @@ var audio = null
 var failed = {}              # "id:video" -> time to try again
 var volume = 1.0            # 0 to 2 (0% to 200%)
 var volume_label
-var watch = true
-var tuned = 0                # 0: the nearest screen; otherwise the owner of the screen I tuned in to
+const BUS = "MovieTheatre"
+var mute_others = false      # the player's choice
+var muted = []               # the buses I muted (names), to give back exactly those
+var mute_box
+var tuned = 0                # the owner of the screen I'm watching; 0: none
 var list_ids = []            # what the Screens list was last built from
 var button_spot = Vector2(96, 330)
 var next_tools_try = 3.0     # helpers: first look a few seconds after the game starts
@@ -76,7 +78,6 @@ var toast
 var toast_until = 0.0
 var volume_slider
 var screen_list
-var watch_box
 var themed = false
 var locked_hud = null
 var btn_hover = false
@@ -97,6 +98,7 @@ func _ready():
 
 
 func _exit_tree():
+	_set_muted(false)
 	_stop_session()
 	for s in retired:
 		s.join()
@@ -276,6 +278,9 @@ func _sync_screens():
 			if is_instance_valid(node):
 				node.queue_free()
 			screens.erase(id)
+		elif id != _my_id() and id != tuned:
+			node.queue_free()
+			screens.erase(id)
 			if id == watching:
 				_stop_session()
 	if here == null:
@@ -284,6 +289,9 @@ func _sync_screens():
 		var s = shows[id]
 		if screens.has(id) or s["zone"] != here[0] or s["zone_owner"] != here[1]:
 			continue
+		# other players' screens only appear for whoever tunes in to them, so none can block another
+		if id != _my_id() and id != tuned:
+			continue
 		var node = Screen.new()
 		node.build(s["width"])
 		player.get_parent().add_child(node)
@@ -291,31 +299,18 @@ func _sync_screens():
 		screens[id] = node
 
 
-# the nearest screen with a film on it
+# the screen I tuned in to, if it has a film on
 func _pick():
-	var player = _my_player()
-	if player == null or not watch:
+	if _my_player() == null or tuned == 0:
 		return 0
-	if tuned != 0:
-		if not screens.has(tuned):
-			if not shows.has(tuned):
-				tuned = 0          # taken down or gone: back to the nearest screen
-				_toast("That screen is gone. Back to the nearest one.", 4.0)
-			return 0
-		return tuned if shows[tuned]["state"] != "n" else 0
-	var best = 0
-	var near = HEARD
-	for id in screens:
-		var s = shows[id]
-		if s["state"] == "n":
-			continue
-		var d = player.global_transform.origin.distance_to(s["pos"])
-		if id == watching:
-			d -= 8.0          # don't flip between two screens
-		if d < near:
-			near = d
-			best = id
-	return best
+	if not shows.has(tuned):
+		tuned = 0
+		list_ids = []
+		_toast("The screen you were watching was taken down.", 4.0)
+		return 0
+	if not screens.has(tuned):
+		return 0
+	return tuned if shows[tuned]["state"] != "n" else 0
 
 
 func _stop_session():
@@ -343,22 +338,14 @@ func _start_session(id, at):
 
 func _begin():
 	var screen = screens[watching]
-	var player
-	if tuned == watching:
-		# tuned in: like a drive-in's car radio, the sound is with you wherever you stand
-		player = AudioStreamPlayer.new()
-		add_child(player)
-	else:
-		player = AudioStreamPlayer3D.new()
-		player.unit_size = screen.width * 1.6
-		player.max_distance = HEARD + 10.0
-		screen.speaker.add_child(player)
+	# like a drive-in's car radio: the same sound from every side and at any distance
+	var player = AudioStreamPlayer.new()
+	add_child(player)
 	var generator = AudioStreamGenerator.new()
 	generator.mix_rate = Stream.RATE
 	generator.buffer_length = 0.4
 	player.stream = generator
-	if AudioServer.get_bus_index("SFX") >= 0:
-		player.bus = "SFX"
+	player.bus = _film_bus()
 	_set_volume(player)
 	player.play()
 	audio = player
@@ -465,8 +452,8 @@ func play_link(text):
 		return
 	failed.clear()
 	_stop_session()
-	watch = true
-	watch_box.pressed = true
+	tuned = _my_id()           # playing a film tunes you in to your own screen
+	list_ids = []
 	mine["video"] = id
 	mine["title"] = ""
 	_set_state("l", 0.0)
@@ -691,6 +678,7 @@ func _process(delta):
 	button.visible = player != null and _hud() != null and _hud().get("hud_hidden") != true
 	if player == null:
 		# left the server: nothing of it carries over
+		_set_muted(false)
 		if mine != null or not shows.empty() or session != null:
 			_stop_session()
 			mine = null
@@ -712,6 +700,7 @@ func _process(delta):
 	if mine != null and (dirty or clock >= next_write):
 		_say()
 	_drive(delta)
+	_set_muted(mute_others and watching != 0)
 	if toast.visible and clock > toast_until:
 		toast.visible = false
 	if menu.visible:
@@ -973,12 +962,12 @@ func _build_ui():
 	volume_label.align = Label.ALIGN_RIGHT
 	volume_label.text = "%d%%" % int(round(volume * 100))
 	sound.add_child(volume_label)
-	watch_box = CheckBox.new()
-	watch_box.text = "Show films"
-	watch_box.pressed = watch
-	watch_box.focus_mode = Control.FOCUS_NONE
-	watch_box.connect("toggled", self, "_on_watch")
-	sound.add_child(watch_box)
+	mute_box = CheckBox.new()
+	mute_box.text = "Mute other sounds"
+	mute_box.pressed = mute_others
+	mute_box.focus_mode = Control.FOCUS_NONE
+	mute_box.connect("toggled", self, "_on_mute")
+	sound.add_child(mute_box)
 
 	# every screen that is out, to tune in to like a drive-in radio
 	var heading = Label.new()
@@ -991,7 +980,7 @@ func _build_ui():
 	box.add_child(screen_list)
 
 	var bottom = _row(box, "bottom")
-	_button(bottom, "Close", "_close_menu")
+	_button(bottom, "Done", "_close_menu")
 
 	toast = Label.new()
 	toast.visible = false
@@ -1065,9 +1054,14 @@ func _screen_line(id):
 	return "%s: %s%s" % [_name_of(id), what, far]
 
 
-# the Screens list: "Nearest screen" plus every screen out in this zone; the tuned one is marked
+# the Screens list: every screen up in this zone; Tune in, or Close on the one I watch
 func _update_screen_list():
-	var ids = screens.keys()
+	var ids = []
+	var player = _my_player()
+	var here = _zone_of(player) if player != null else null
+	for id in shows:
+		if here != null and shows[id]["zone"] == here[0] and shows[id]["zone_owner"] == here[1]:
+			ids.append(id)
 	ids.sort()
 	var want = [tuned] + ids
 	if want != list_ids:
@@ -1075,12 +1069,11 @@ func _update_screen_list():
 		for child in screen_list.get_children():
 			screen_list.remove_child(child)
 			child.queue_free()
-		_add_screen_row(0)
 		for id in ids:
 			_add_screen_row(id)
 	for row in screen_list.get_children():
 		var id = row.get_meta("screen")
-		if id != 0 and shows.has(id):
+		if shows.has(id):
 			row.get_child(0).text = _screen_line(id)
 	var any = not ids.empty()
 	rows["screens_heading"].visible = any
@@ -1092,16 +1085,15 @@ func _add_screen_row(id):
 	row.set_meta("screen", id)
 	row.add_constant_override("separation", 8)
 	var label = Label.new()
-	label.text = "Nearest screen" if id == 0 else _screen_line(id)
+	label.text = _screen_line(id)
 	label.clip_text = true
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)
 	var b = Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.rect_min_size = Vector2(120, 0)
-	b.text = "Tuned in" if tuned == id else "Tune in"
-	b.disabled = tuned == id
-	b.connect("pressed", self, "tune", [id])
+	b.text = "Close" if tuned == id else "Tune in"
+	b.connect("pressed", self, "tune", [0 if tuned == id else id])
 	row.add_child(b)
 	screen_list.add_child(row)
 
@@ -1128,14 +1120,42 @@ func tune(id):
 	if id == tuned:
 		return
 	tuned = id
-	_stop_session()        # restart with the right kind of sound
+	_stop_session()
 	list_ids = []
+	_sync_screens()
 
 
-func _on_watch(on):
-	watch = on
-	if not on:
-		_stop_session()
+# the film has its own channel straight to Master: the game's main volume still applies, its sound
+# effects and music volumes don't, and muting the other channels leaves only the film
+func _film_bus():
+	var at = AudioServer.get_bus_index(BUS)
+	if at < 0:
+		AudioServer.add_bus()
+		at = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(at, BUS)
+		AudioServer.set_bus_send(at, "Master")
+	return BUS
+
+
+# while watching a film with "Mute other sounds" on: every other channel that reaches Master is muted
+func _set_muted(on):
+	if on and muted.empty():
+		for i in range(1, AudioServer.bus_count):
+			var name = AudioServer.get_bus_name(i)
+			if name != BUS and AudioServer.get_bus_send(i) == "Master" and not AudioServer.is_bus_mute(i):
+				AudioServer.set_bus_mute(i, true)
+				muted.append(name)
+	elif not on and not muted.empty():
+		for name in muted:
+			var i = AudioServer.get_bus_index(name)
+			if i >= 0:
+				AudioServer.set_bus_mute(i, false)
+		muted = []
+
+
+func _on_mute(on):
+	mute_others = on
+	_save_config()
 
 
 func _load_config():
@@ -1146,6 +1166,7 @@ func _load_config():
 	f.close()
 	if typeof(data) == TYPE_DICTIONARY:
 		volume = clamp(float(data.get("level", volume)), 0.0, 2.0)
+		mute_others = data.get("mute_others", false) == true
 		if data.has("x") and data.has("y"):
 			button_spot = Vector2(clamp(float(data["x"]), 0, 1880), clamp(float(data["y"]), 0, 1040))
 
@@ -1153,5 +1174,5 @@ func _load_config():
 func _save_config():
 	var f = File.new()
 	if f.open(CONFIG_PATH, File.WRITE) == OK:
-		f.store_string(JSON.print({"level": volume, "x": button_spot.x, "y": button_spot.y}))
+		f.store_string(JSON.print({"level": volume, "mute_others": mute_others, "x": button_spot.x, "y": button_spot.y}))
 		f.close()

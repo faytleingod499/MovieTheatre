@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+- Other players' screens only appear for you when you tune in to them, so no screen can block another. Your own screen always shows.
+- The Screens list shows every screen that's up. The one you're watching has a Close button; "Nearest screen" and "Show films" are gone.
+- The film sounds the same from every side and at any distance.
+- New "Mute other sounds" checkbox: while you watch a film, the game's music and sounds are muted. They come back when you close the film or untick it.
+- The film has its own sound channel: the game's main volume still applies, its music and effects sliders don't.
+
 ## 1.5.0
 - Grab and move, like Plushie: while placing or moving your screen, it follows your mouse over the ground and the water. Click to put it down, right click or Esc to cancel.
 - Turn it with Left/Right or the mouse wheel; +/- still resizes it. It faces you by default.

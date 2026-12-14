@@ -14,7 +14,7 @@ class FakeTools:
 	func ffmpeg():
 		return "/usr/local/bin/ffmpeg"
 	func resolve(video):
-		return {"title": "Test film " + video, "urls": ["/tmp/clip.mp4"]}
+		return {"title": "Test film " + video, "urls": ["/tmp/clip90.mp4"]}
 
 func _ready():
 	tools = FakeTools.new()
@@ -30,3 +30,7 @@ func _read_member(id):
 	return lobby_data.get(id, "")
 func _name_of(id):
 	return "You" if id == me else "Player %d" % id
+func _zone_of(player):
+	if player.get("current_zone") == null:
+		return ["main_zone", -1]       # render stand-ins have no zone
+	return ._zone_of(player)

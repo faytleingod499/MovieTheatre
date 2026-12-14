@@ -9,10 +9,10 @@ This mod was coded with AI.
 2. **Place a screen**: it follows your mouse over the ground and the water. Left/Right or the mouse wheel turns it, +/- resizes it, click or Enter places it, right click or Esc cancels.
 3. Paste a YouTube link and press **Play**. Pause, skip 30 seconds and Stop are under it.
 
-**Tune in:** when more than one screen is up, the menu lists them all. Press **Tune in** on one to watch it from anywhere, with its sound playing like a car radio. **Nearest screen** plays the closest screen, with the sound coming from it.
+**Tune in:** the menu lists every screen that's up (who owns it, what's on, how far away). Other players' screens only appear when you tune in to them, so they never block each other. Press **Close** to stop watching. The sound plays the same everywhere, like a drive-in's car radio. Tick **Mute other sounds** to silence the game while you watch.
 
 Only the player who placed a screen controls it. Everyone who wants to watch needs the mod and the helpers.
-Volume (0% to 200%) and "Show films" are your own settings.
+Volume (0% to 200%) and "Mute other sounds" are your own settings.
 
 ## What it downloads, and what it connects to
 The first time the game starts with the mod, it fetches these in the background from their makers' GitHub

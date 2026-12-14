@@ -4,7 +4,7 @@
     "Metadata": {
         "Name": "MovieTheatre",
         "Author": "Fayt",
-        "Version": "1.5.0",
+        "Version": "1.6.0",
         "Description": "Put a drive-in screen anywhere, even on the lake, and play YouTube videos on it for everyone with the mod. Fetches yt-dlp, ffmpeg and Deno by itself. Windows. This mod was coded with AI."
     }
 }
