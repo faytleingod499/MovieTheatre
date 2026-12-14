@@ -129,6 +129,17 @@ func run():
 	yield(wait(2.0), "completed")
 	ok(b.tuned == 0 and b.watching == 1, "screen taken down: back to the nearest")
 	b.tune(0)
+	ok(b.volume == 1.0 and b.volume_slider.max_value == 2.0 and b.volume_label.text == "100%", "volume starts at 100%, goes to 200%")
+	b.volume_slider.value = 2.0
+	ok(b.volume_label.text == "200%", "200% shown")
+	var probe = AudioStreamPlayer.new()
+	b._set_volume(probe)
+	ok(abs(probe.volume_db - 6.02) < 0.05, "200% is +6 dB")
+	b.volume_slider.value = 0.0
+	b._set_volume(probe)
+	ok(probe.volume_db <= -79.0, "0% is silent")
+	probe.free()
+	b.volume_slider.value = 1.0
 	ok(a.decode("1;0;0;0;0;12;main_zone;-1;" + id + ";p;5;1;Hi [b]x;y") == null, "extra fields refused")
 	ok(a.decode("1;0;0;0;0;12;main_zone;-1;" + id + ";p;5;1;Hi [b]x\\" + "")["title"] == "Hi bx", "title cleaned")
 	c.feet.global_transform.origin = Vector3(500, 0, 0)

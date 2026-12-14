@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.3.0"
+const VERSION = "1.4.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -49,7 +49,8 @@ var session_started_for = 0.0
 var retired = []
 var audio = null
 var failed = {}              # "id:video" -> time to try again
-var volume = 0.8
+var volume = 1.0            # 0 to 2 (0% to 200%)
+var volume_label
 var watch = true
 var tuned = 0                # 0: the nearest screen; otherwise the owner of the screen I tuned in to
 var list_ids = []            # what the Screens list was last built from
@@ -918,7 +919,7 @@ func _build_ui():
 	label.text = "Volume"
 	sound.add_child(label)
 	volume_slider = HSlider.new()
-	volume_slider.max_value = 1.0
+	volume_slider.max_value = 2.0
 	volume_slider.step = 0.05
 	volume_slider.value = volume
 	volume_slider.focus_mode = Control.FOCUS_NONE
@@ -926,6 +927,11 @@ func _build_ui():
 	volume_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	volume_slider.connect("value_changed", self, "_on_volume")
 	sound.add_child(volume_slider)
+	volume_label = Label.new()
+	volume_label.rect_min_size = Vector2(52, 0)
+	volume_label.align = Label.ALIGN_RIGHT
+	volume_label.text = "%d%%" % int(round(volume * 100))
+	sound.add_child(volume_label)
 	watch_box = CheckBox.new()
 	watch_box.text = "Show films"
 	watch_box.pressed = watch
@@ -1065,15 +1071,16 @@ func _on_play():
 
 func _on_volume(value):
 	volume = value
+	volume_label.text = "%d%%" % int(round(volume * 100))
 	if audio != null and is_instance_valid(audio):
 		_set_volume(audio)
 
 
 func _set_volume(player):
 	if player is AudioStreamPlayer3D:
-		player.unit_db = linear2db(max(volume, 0.001))
+		player.unit_db = linear2db(volume) if volume > 0.001 else -80.0
 	else:
-		player.volume_db = linear2db(max(volume, 0.001))
+		player.volume_db = linear2db(volume) if volume > 0.001 else -80.0
 
 
 func tune(id):
@@ -1097,7 +1104,7 @@ func _load_config():
 	var data = JSON.parse(f.get_as_text()).result
 	f.close()
 	if typeof(data) == TYPE_DICTIONARY:
-		volume = clamp(float(data.get("volume", volume)), 0.0, 1.0)
+		volume = clamp(float(data.get("level", volume)), 0.0, 2.0)
 		if data.has("x") and data.has("y"):
 			button_spot = Vector2(clamp(float(data["x"]), 0, 1880), clamp(float(data["y"]), 0, 1040))
 
@@ -1105,5 +1112,5 @@ func _load_config():
 func _save_config():
 	var f = File.new()
 	if f.open(CONFIG_PATH, File.WRITE) == OK:
-		f.store_string(JSON.print({"volume": volume, "x": button_spot.x, "y": button_spot.y}))
+		f.store_string(JSON.print({"level": volume, "x": button_spot.x, "y": button_spot.y}))
 		f.close()

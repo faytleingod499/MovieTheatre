@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0
+- Volume now goes from 0% to 200% and starts at 100%, with the percentage shown next to the slider. Your old volume setting is reset to 100% once.
+
 ## 1.3.0
 - Tune in, like at a drive-in: the menu lists every screen that's up (who owns it, what's on, how far away). Pick one to watch it and hear it wherever you are. "Nearest screen" plays the closest one, with the sound coming from the screen.
 - Screen owners share their film's title so others can see what's on.

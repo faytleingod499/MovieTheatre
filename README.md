@@ -12,7 +12,7 @@ This mod was coded with AI.
 **Tune in:** when more than one screen is up, the menu lists them all. Press **Tune in** on one to watch it from anywhere, with its sound playing like a car radio. **Nearest screen** plays the closest screen, with the sound coming from it.
 
 Only the player who placed a screen controls it. Everyone who wants to watch needs the mod and the helpers.
-Volume and "Show films" are your own settings.
+Volume (0% to 200%) and "Show films" are your own settings.
 
 ## What it downloads, and what it connects to
 The first time the game starts with the mod, it fetches these in the background from their makers' GitHub
