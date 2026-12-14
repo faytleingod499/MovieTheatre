@@ -1,8 +1,5 @@
 # Changelog
 
-## 1.6.1
-- Shorter mod description.
-
 ## 1.6.0
 - Other players' screens only appear for you when you tune in to them, so no screen can block another. Your own screen always shows.
 - The Screens list shows every screen that's up. The one you're watching has a Close button; "Nearest screen" and "Show films" are gone.
