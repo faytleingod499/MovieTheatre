@@ -73,10 +73,28 @@ func run():
 		ok(a.decode(bad) == null, "bad line refused: " + bad.left(40))
 	ok(a.decode("1;0;0;0;0;9999;main_zone;-1;;p;0;1")["width"] == 24.0, "huge screen clamped")
 
+	# grab and move: the screen goes where the mouse points and faces the placer
+	a.start_placing()
+	a.grab_at = Vector3(20, 0, 5)
+	a._move_ghost()
+	var spot = a.placement()
+	var front = Basis(Vector3.UP, spot["yaw"]).z
+	ok(spot["pos"] == Vector3(20, 0, 5) and front.dot((Vector3(0, 0, 0) - spot["pos"]).normalized()) > 0.99, "follows the mouse and faces me")
+	a.place_turn = deg2rad(90)
+	ok(abs(wrapf(a.placement()["yaw"] - spot["yaw"] - deg2rad(90), -PI, PI)) < 0.001, "turning adds to it")
+	var right = InputEventMouseButton.new()
+	right.button_index = BUTTON_RIGHT
+	right.pressed = true
+	a._input(right)
+	ok(a.ghost == null and a.mine == null, "right click cancels")
 	a.place_distance = 18.0
 	a.start_placing()
-	ok(a.ghost != null, "ghost shown")
-	a.confirm_placing()
+	ok(a.ghost != null and a.grab_at == null, "ghost shown")
+	var click = InputEventMouseButton.new()
+	click.button_index = BUTTON_LEFT
+	click.pressed = true
+	a._input(click)
+	ok(a.ghost == null and a.mine != null, "click places")
 	yield(wait(1.0), "completed")
 	ok(a.screens.has(1) and b.screens.has(1), "both see the screen")
 	ok(a.screens[1].global_transform.origin.distance_to(b.screens[1].global_transform.origin) < 0.05, "in the same place")

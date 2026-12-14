@@ -6,7 +6,7 @@ This mod was coded with AI.
 
 ## How to use
 1. Press **M** or click the clapperboard button (drag it to move it).
-2. **Place a screen**: Up/Down moves it nearer or farther, Left/Right turns it, +/- resizes, Enter places, Esc cancels.
+2. **Place a screen**: it follows your mouse over the ground and the water. Left/Right or the mouse wheel turns it, +/- resizes it, click or Enter places it, right click or Esc cancels.
 3. Paste a YouTube link and press **Play**. Pause, skip 30 seconds and Stop are under it.
 
 **Tune in:** when more than one screen is up, the menu lists them all. Press **Tune in** on one to watch it from anywhere, with its sound playing like a car radio. **Nearest screen** plays the closest screen, with the sound coming from it.

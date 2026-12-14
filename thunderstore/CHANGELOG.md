@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+- Grab and move, like Plushie: while placing or moving your screen, it follows your mouse over the ground and the water. Click to put it down, right click or Esc to cancel.
+- Turn it with Left/Right or the mouse wheel; +/- still resizes it. It faces you by default.
+- Moving your screen keeps its size.
+
 ## 1.4.3
 - Fixed videos not loading under Proton (Steam Deck, Linux): the mod now uses yt-dlp's unpacked Windows build. The single-file one can't start under Proton. It also starts a little faster on Windows.
 - yt-dlp is downloaded again once (about 24 MB) after updating.

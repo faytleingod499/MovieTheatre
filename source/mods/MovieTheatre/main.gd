@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.4.3"
+const VERSION = "1.5.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -63,6 +63,7 @@ var ghost = null
 var place_distance = 18.0
 var place_turn = 0.0
 var place_width = 12.0
+var grab_at = null           # the ground or water under the mouse while placing (like Plushie's Grab and move)
 
 # the menu
 var layer
@@ -515,13 +516,34 @@ func start_placing():
 	if player == null or ghost != null:
 		return
 	_close_menu()
+	if mine != null:
+		place_width = mine["width"]
 	ghost = Screen.new()
 	ghost.build(place_width, true)
 	player.get_parent().add_child(ghost)
 	place_turn = 0.0
+	grab_at = null
 	_lock()
 	_move_ghost()
-	_toast("Up/Down: nearer or farther    Left/Right: turn    +/-: size\nEnter: place    Esc: cancel", 86400.0)
+	_toast("Move the mouse to move the screen    Left/Right or mouse wheel: turn    +/-: size\nClick or Enter: place    Right click or Esc: cancel", 86400.0)
+
+
+# the point of the ground or water under the mouse (camera ray), or null
+func _mouse_ground():
+	var player = _my_player()
+	var view = player.get_viewport() if player != null else null
+	var camera = view.get_camera() if view != null else null
+	if camera == null or player.get_world() == null:
+		return null
+	var at = get_viewport().get_mouse_position()
+	var holder = view.get_parent()
+	if holder is ViewportContainer and view.size.x > 0 and view.size.y > 0:
+		var box = holder.get_global_rect()
+		at = (at - box.position) * (view.size / box.size)
+	var from = camera.project_ray_origin(at)
+	var to = from + camera.project_ray_normal(at) * 300.0
+	var hit = player.get_world().direct_space_state.intersect_ray(from, to, [player], 1 | 256)
+	return null if hit.empty() else hit["position"]
 
 
 func _surface(at, feet):
@@ -534,13 +556,21 @@ func _surface(at, feet):
 
 func placement():
 	var player = _my_player()
-	var forward = -player.global_transform.basis.z
-	forward.y = 0
-	forward = forward.normalized()
-	var at = player.global_transform.origin + forward * place_distance
-	at.y = _surface(at, player.global_transform.origin.y)
-	# the front (+Z) looks back at whoever is placing it
-	return {"pos": at, "yaw": wrapf(atan2(-forward.x, -forward.z) + place_turn, -PI, PI)}
+	var me = player.global_transform.origin
+	var at
+	if grab_at != null:
+		at = grab_at
+	else:
+		# no ground under the mouse yet: straight ahead
+		var forward = -player.global_transform.basis.z
+		forward.y = 0
+		at = me + forward.normalized() * place_distance
+		at.y = _surface(at, me.y)
+	# the front (+Z) looks back at whoever is placing it, then turned by hand
+	var back = me - at
+	back.y = 0
+	var face = atan2(back.x, back.z) if back.length() > 0.1 else player.global_transform.basis.get_euler().y
+	return {"pos": at, "yaw": wrapf(face + place_turn, -PI, PI)}
 
 
 func _move_ghost():
@@ -601,15 +631,23 @@ func _input(event):
 			else:
 				_toggle_menu()
 		return
+	if ghost != null and event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			BUTTON_LEFT:
+				confirm_placing()
+			BUTTON_RIGHT:
+				cancel_placing()
+			BUTTON_WHEEL_UP:
+				place_turn += deg2rad(5.0)
+			BUTTON_WHEEL_DOWN:
+				place_turn -= deg2rad(5.0)
+		get_tree().set_input_as_handled()
+		return
 	if not (event is InputEventKey) or not event.pressed:
 		return
 	if ghost != null:
 		var handled = true
 		match event.scancode:
-			KEY_UP:
-				place_distance = min(70.0, place_distance + 1.0)
-			KEY_DOWN:
-				place_distance = max(4.0, place_distance - 1.0)
 			KEY_LEFT:
 				place_turn += deg2rad(5.0)
 			KEY_RIGHT:
@@ -663,6 +701,9 @@ func _process(delta):
 		return
 	_apply_theme()
 	if ghost != null:
+		var under = _mouse_ground()
+		if under != null:
+			grab_at = under
 		_move_ghost()
 	if clock >= next_read:
 		next_read = clock + 0.5
