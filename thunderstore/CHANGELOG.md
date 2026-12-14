@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+- Fixed "Could not download yt-dlp" on some PCs: the helpers are now downloaded and unzipped by the game itself, without Windows' curl.exe or tar.exe (those are only a backup now).
+- If a download still fails, the log says why.
+
 ## 1.4.0
 - Volume now goes from 0% to 200% and starts at 100%, with the percentage shown next to the slider. Your old volume setting is reset to 100% once.
 

@@ -7,6 +7,8 @@ var fails = 0
 
 func _init():
 	t = load("res://mods/MovieTheatre/tools.gd").new()
+	if OS.get_environment("MT_NO_VERIFY") != "":
+		t.verify_tls = false     # the sandbox proxy re-signs HTTPS with a CA the game can't check
 	t.download()
 
 func ok(c, what):

@@ -85,10 +85,200 @@ func _system(exe):
 	return root + "\\System32\\" + exe if root != "" else exe
 
 
+var why = ""            # the last download/unpack problem, for the log
+var verify_tls = true   # tests behind an intercepting proxy turn this off; the mod never does
+
+
+# download with the game's own HTTPS; if that fails, Windows' curl.exe. Never a shell.
 func _fetch(url, to):
+	var label = progress
+	if _http_get(url, to, label):
+		return true
+	var first = why
 	var out = []
-	var code = OS.execute(_system("curl.exe"), ["-sSL", "--fail", "--proto", "=https", "-o", ProjectSettings.globalize_path(to), url], true, out, true)
-	return code == 0
+	var code = OS.execute(_system("curl.exe"), ["-sSL", "--fail", "--proto", "=https", "--ssl-no-revoke", "-o", ProjectSettings.globalize_path(to), url], true, out, true)
+	if code == 0 and File.new().file_exists(to):
+		print("[MovieTheatre] downloaded with curl.exe after: ", first)
+		return true
+	why = "%s; curl.exe: exit %d %s" % [first, code, (out[0] if not out.empty() else "").strip_edges().left(160)]
+	print("[MovieTheatre] download failed: ", url.get_file(), ": ", why)
+	return false
+
+
+static func _split_url(url):
+	if not url.begins_with("https://"):
+		return null
+	var rest = url.substr(8)
+	var slash = rest.find("/")
+	var host = rest if slash < 0 else rest.left(slash)
+	var path = "/" if slash < 0 else rest.substr(slash)
+	return [host, path]
+
+
+func _proxy(client):
+	# only used where the system sets one in the environment (testing, some networks)
+	var p = OS.get_environment("HTTPS_PROXY")
+	if p == "":
+		p = OS.get_environment("https_proxy")
+	if p.begins_with("http://"):
+		var hp = p.substr(7).trim_suffix("/").split(":")
+		if hp.size() == 2 and hp[1].is_valid_integer():
+			client.set_https_proxy(hp[0], int(hp[1]))
+
+
+func _http_get(url, to, label):
+	for _hop in range(8):
+		var parts = _split_url(url)
+		if parts == null:
+			why = "bad address"
+			return false
+		var client = HTTPClient.new()
+		client.read_chunk_size = 65536
+		_proxy(client)
+		if client.connect_to_host(parts[0], 443, true, verify_tls) != OK:
+			why = "could not connect to " + parts[0]
+			return false
+		var began = OS.get_ticks_msec()
+		while client.get_status() in [HTTPClient.STATUS_RESOLVING, HTTPClient.STATUS_CONNECTING]:
+			client.poll()
+			OS.delay_msec(10)
+			if OS.get_ticks_msec() - began > 30000:
+				why = "timed out connecting to " + parts[0]
+				return false
+		if client.get_status() != HTTPClient.STATUS_CONNECTED:
+			why = "%s to %s" % [["disconnected", "resolving", "cannot resolve", "connecting", "cannot connect", "connected", "requesting", "body", "connection error", "SSL handshake error"][client.get_status()], parts[0]]
+			return false
+		if client.request(HTTPClient.METHOD_GET, parts[1], ["User-Agent: MovieTheatre", "Accept: */*"]) != OK:
+			why = "request failed"
+			return false
+		while client.get_status() == HTTPClient.STATUS_REQUESTING:
+			client.poll()
+			OS.delay_msec(5)
+		if not client.has_response():
+			why = "no answer from " + parts[0]
+			return false
+		var code = client.get_response_code()
+		var headers = client.get_response_headers_as_dictionary()
+		if code in [301, 302, 303, 307, 308]:
+			var next = ""
+			for k in headers:
+				if str(k).to_lower() == "location":
+					next = str(headers[k])
+			if not next.begins_with("https://"):
+				why = "bad redirect"
+				return false
+			url = next
+			client.close()
+			continue
+		if code != 200:
+			why = "HTTP %d from %s" % [code, parts[0]]
+			return false
+		var total = client.get_response_body_length()
+		var f = File.new()
+		if f.open(to, File.WRITE) != OK:
+			why = "cannot write " + to
+			return false
+		var got = 0
+		var quiet = OS.get_ticks_msec()
+		while client.get_status() == HTTPClient.STATUS_BODY:
+			client.poll()
+			var chunk = client.read_response_body_chunk()
+			if chunk.size() > 0:
+				f.store_buffer(chunk)
+				got += chunk.size()
+				quiet = OS.get_ticks_msec()
+				if total > 1000000:
+					progress = "%s %d%%" % [label, int(100.0 * got / total)]
+			else:
+				if OS.get_ticks_msec() - quiet > 60000:
+					f.close()
+					why = "download stalled"
+					return false
+				OS.delay_msec(2)
+		f.close()
+		progress = label
+		if total >= 0 and got != total:
+			why = "download cut off (%d of %d bytes)" % [got, total]
+			return false
+		return true
+	why = "too many redirects"
+	return false
+
+
+# one file out of a .zip, by name (in any folder), with the game's own inflate; false if it can't
+func _unzip_one(zip_path, wanted, out_path):
+	var f = File.new()
+	if f.open(zip_path, File.READ) != OK:
+		why = "cannot open the zip"
+		return false
+	var size = f.get_len()
+	var tail = int(min(size, 70000))
+	f.seek(size - tail)
+	var end = f.get_buffer(tail)
+	var at = -1
+	for i in range(tail - 22, -1, -1):
+		if end[i] == 0x50 and end[i + 1] == 0x4b and end[i + 2] == 5 and end[i + 3] == 6:
+			at = size - tail + i
+			break
+	if at < 0:
+		why = "not a zip"
+		f.close()
+		return false
+	f.seek(at + 10)
+	var count = f.get_16()
+	f.seek(at + 16)
+	var cd = f.get_32()
+	f.seek(cd)
+	for _i in range(count):
+		if f.get_32() != 0x02014b50:
+			break
+		f.seek(f.get_position() + 6)
+		var method = f.get_16()
+		f.seek(f.get_position() + 4)
+		var crc = f.get_32()
+		var csize = f.get_32()
+		var usize = f.get_32()
+		var nlen = f.get_16()
+		var elen = f.get_16()
+		var clen = f.get_16()
+		f.seek(f.get_position() + 8)
+		var local = f.get_32()
+		var name = f.get_buffer(nlen).get_string_from_utf8()
+		var next = f.get_position() + elen + clen
+		if name == wanted or name.ends_with("/" + wanted):
+			if csize == 0xffffffff or usize == 0xffffffff or not method in [0, 8]:
+				why = "zip entry not supported"
+				f.close()
+				return false
+			f.seek(local + 26)
+			var ln = f.get_16()
+			var le = f.get_16()
+			f.seek(local + 30 + ln + le)
+			var data = f.get_buffer(csize)
+			f.close()
+			if method == 8:
+				# raw deflate, wrapped as gzip so the game's zlib can open it (the zip gives the CRC and size)
+				var gz = PoolByteArray([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff])
+				gz.append_array(data)
+				var trailer = StreamPeerBuffer.new()
+				trailer.put_32(crc)
+				trailer.put_32(usize)
+				gz.append_array(trailer.data_array)
+				data = gz.decompress(usize, File.COMPRESSION_GZIP)
+			if data.size() != usize:
+				why = "could not inflate " + wanted
+				return false
+			var out = File.new()
+			if out.open(out_path, File.WRITE) != OK:
+				why = "cannot write " + out_path
+				return false
+			out.store_buffer(data)
+			out.close()
+			return true
+		f.seek(next)
+	f.close()
+	why = wanted + " not in the zip"
+	return false
 
 
 # the published hash for a file: the line that names it, or the only hash in the file
@@ -137,7 +327,7 @@ func _download(force_check):
 		var local = DIR + "/tmp/" + file_name
 		var sums = local + ".sums"
 		if not _fetch(d["url"], local) or not _fetch(d["sums"], sums):
-			error = "Could not download %s. Trying again soon." % d["name"]
+			error = "Could not download %s (%s). Trying again soon." % [d["name"], why]
 			print("[MovieTheatre] ", error)
 			return
 		var f = File.new()
@@ -151,16 +341,24 @@ func _download(force_check):
 			return
 		if file_name.ends_with(".zip"):
 			progress = "Unpacking %s..." % d["name"]
-			var out = []
-			var unpacked = DIR + "/tmp/" + file_name.get_basename()
-			dir.make_dir_recursive(unpacked)
-			OS.execute(_system("tar.exe"), ["-xf", ProjectSettings.globalize_path(local), "-C", ProjectSettings.globalize_path(unpacked)], true, out, true)
-			var found = _find(unpacked, d["exe"])
-			if found == "" or dir.rename(found, DIR + "/bin/" + d["exe"]) != OK:
-				error = "Could not unpack %s. Trying again soon." % d["name"]
+			var done = _unzip_one(local, d["exe"], DIR + "/tmp/" + d["exe"]) and dir.rename(DIR + "/tmp/" + d["exe"], DIR + "/bin/" + d["exe"]) == OK
+			if not done:
+				# fall back to Windows' tar.exe
+				var first = why
+				var out = []
+				var unpacked = DIR + "/tmp/" + file_name.get_basename()
+				dir.make_dir_recursive(unpacked)
+				OS.execute(_system("tar.exe"), ["-xf", ProjectSettings.globalize_path(local), "-C", ProjectSettings.globalize_path(unpacked)], true, out, true)
+				var found = _find(unpacked, d["exe"])
+				done = found != "" and dir.rename(found, DIR + "/bin/" + d["exe"]) == OK
+				_remove_tree(unpacked)
+				if not done:
+					why = first
+			if not done:
+				dir.remove(local)
+				error = "Could not unpack %s (%s). Trying again soon." % [d["name"], why]
 				print("[MovieTheatre] ", error)
 				return
-			_remove_tree(unpacked)
 			dir.remove(local)
 		else:
 			dir.rename(local, DIR + "/bin/" + d["exe"])
