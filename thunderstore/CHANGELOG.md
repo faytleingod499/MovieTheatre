@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.7.3
+- Fixed the film itself being muted when "Mute other sounds" was already on before it started.
+
 ## 1.7.2
 - Fixed the game stuttering every couple of seconds while "Mute other sounds" was on.
 

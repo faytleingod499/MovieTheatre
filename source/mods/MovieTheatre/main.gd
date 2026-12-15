@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.7.2"
+const VERSION = "1.7.3"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -346,15 +346,16 @@ func _begin():
 	var screen = screens[watching]
 	# like a drive-in's car radio: the same sound from every side and at any distance
 	var player = AudioStreamPlayer.new()
-	add_child(player)
 	var generator = AudioStreamGenerator.new()
 	generator.mix_rate = Stream.RATE
 	generator.buffer_length = 0.4
 	player.stream = generator
+	# on the film's channel before it enters the tree, or "Mute other sounds" would take it for another sound
 	player.bus = _film_bus()
+	audio = player
+	add_child(player)
 	_set_volume(player)
 	player.play()
-	audio = player
 	session.start(player.get_stream_playback())
 
 

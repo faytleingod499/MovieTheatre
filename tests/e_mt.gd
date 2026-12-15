@@ -197,6 +197,12 @@ func run():
 	b.tune(1)
 	yield(wait(9.0), "completed")
 	ok(AudioServer.is_bus_mute(music), "watching again mutes them again")
+	# mute already on, then a film starts: the film must still be heard
+	b.tune(0)
+	yield(wait(0.5), "completed")
+	b.tune(1)
+	yield(wait(9.0), "completed")
+	ok(b.audio != null and b.audio.bus == "MovieTheatre" and not b.quieted.has(b.audio.get_instance_id()), "with mute already on, a new film is still heard")
 	b.mute_box.pressed = false
 	yield(wait(0.3), "completed")
 	ok(not AudioServer.is_bus_mute(music), "unticking gives them back")
