@@ -8,6 +8,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         with lock:
             count += 1
             n = count
+            with open(sys.argv[2] if len(sys.argv) > 2 else "/dev/null", "a") as f:
+                f.write(self.headers.get("User-Agent", "") + "\n")
         if n <= 2:
             time.sleep(120)
             return

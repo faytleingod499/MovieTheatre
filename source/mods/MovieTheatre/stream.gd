@@ -23,6 +23,7 @@ var shown = 0                   # frames consumed
 var ffmpeg_path = ""
 var resolver = null             # object with resolve(video) -> {"urls": [..], "title": ".."} or {"error": ".."}
 var video = ""
+var ua = ""                     # the browser identity yt-dlp used
 
 var thread = Thread.new()
 var lock = Mutex.new()
@@ -34,7 +35,7 @@ var audio_done = false
 var pids = []
 var frame_bytes_in = 0
 var phase = "Asking YouTube for the video"   # for the menu while loading
-const RESTART_MS = 10000        # no picture this long after starting ffmpeg: start it again
+const RESTART_MS = 6000         # no picture this long after starting ffmpeg: start it again
 const TRIES = 3
 
 # main thread only
@@ -95,6 +96,8 @@ func _args(url, extra, port):
 	var args = ["-v", "error", "-nostdin"]
 	if url.begins_with("https://"):
 		args += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+	if ua != "":
+		args += ["-user_agent", ua]
 	args += ["-ss", "%.2f" % start_at, "-i", url]
 	args += extra
 	args.append("tcp://127.0.0.1:%d" % port)
@@ -133,6 +136,7 @@ func _run(_unused):
 		return
 	title = found["title"]
 	var urls = found["urls"]
+	ua = found.get("ua", "")
 	print("[MovieTheatre] %s: YouTube answered in %.1f s" % [video, (OS.get_ticks_msec() - opened) / 1000.0])
 	phase = "Starting the stream"
 	var servers = _launch(urls)

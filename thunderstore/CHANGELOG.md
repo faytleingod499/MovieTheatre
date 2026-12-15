@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.7.4
+- Films should start faster: the video player now identifies itself to YouTube the same way yt-dlp did, and a stalled start is retried after 6 seconds instead of 10.
+
 ## 1.7.3
 - Fixed the film itself being muted when "Mute other sounds" was already on before it started.
 

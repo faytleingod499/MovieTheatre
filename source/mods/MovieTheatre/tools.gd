@@ -536,18 +536,38 @@ static func safe_url(url):
 	return url.begins_with("https://") and url.find(" ") < 0 and url.find("\"") < 0 and url.find("\\") < 0
 
 
+# the browser identity yt-dlp used; ffmpeg must send the same one, or YouTube's video servers can stall it
+const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+
+static func safe_header(value):
+	var v = str(value)
+	if v.length() < 1 or v.length() > 300:
+		return false
+	for c in v:
+		var o = c.ord_at(0)
+		if o < 32 or o > 126 or c == "\"" or c == "\\":
+			return false
+	return true
+
+
 static func parse_output(text):
 	var title = ""
 	var urls = []
+	var ua = DEFAULT_UA
 	for line in text.split("\n"):
 		var l = line.strip_edges()
 		if l.begins_with("TITLE:"):
 			title = l.substr(6)
+		elif l.begins_with("HEADERS:"):
+			var parsed = JSON.parse(l.substr(8))
+			if parsed.error == OK and typeof(parsed.result) == TYPE_DICTIONARY and safe_header(parsed.result.get("User-Agent", "")):
+				ua = parsed.result["User-Agent"]
 		elif safe_url(l):
 			urls.append(l)
 	if urls.empty():
 		return {"error": _short_error(text)}
-	return {"title": title, "urls": urls}
+	return {"title": title, "urls": urls, "ua": ua}
 
 
 static func _short_error(text):
@@ -569,7 +589,7 @@ func _ytdlp(video, with_deno):
 		args += ["--js-runtimes", "deno:" + bin_path("deno.exe")]
 	else:
 		args.append("--no-js-runtimes")
-	args += ["-f", FORMATS, "--print", "TITLE:%(title)s", "--print", "urls", "https://www.youtube.com/watch?v=" + video]
+	args += ["-f", FORMATS, "--print", "TITLE:%(title)s", "--print", "HEADERS:%(requested_formats.0.http_headers,http_headers)j", "--print", "urls", "https://www.youtube.com/watch?v=" + video]
 	var out = []
 	var code = OS.execute(bin_path(YTDLP), args, true, out, true)
 	var text = out[0] if not out.empty() else ""
