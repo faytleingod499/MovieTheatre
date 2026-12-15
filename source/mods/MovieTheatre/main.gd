@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.7.1"
+const VERSION = "1.7.2"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -56,6 +56,9 @@ var muted = []               # the buses I muted (names), to give back exactly t
 const QUIET = "MovieTheatreQuiet"
 var quieted = {}             # instance id -> [weakref to a sound player, its own bus]: every sound but the film
 var next_quiet_scan = 0.0
+var check_keys = []
+var quiet_stack = []         # the first scan of the whole game, done a little each frame
+const SCAN_BUDGET_USEC = 2000
 var mute_box
 var tuned = 0                # the owner of the screen I'm watching; 0: none
 var list_ids = []            # what the Screens list was last built from
@@ -1152,15 +1155,35 @@ func _set_muted(on):
 				AudioServer.set_bus_mute(i, true)
 				muted.append(name)
 		_quiet_bus()
-		_quiet_all()
+		quiet_stack = [get_tree().root]
 		if not get_tree().is_connected("node_added", self, "_quiet"):
 			get_tree().connect("node_added", self, "_quiet")
-		next_quiet_scan = clock + 2.0
-	elif on and clock >= next_quiet_scan:
-		# scripts can set a sound's channel after it appears
-		next_quiet_scan = clock + 2.0
-		_quiet_all()
-	elif not on and (not muted.empty() or not quieted.empty()):
+		next_quiet_scan = clock + 0.5
+		_quiet_some()
+	elif on:
+		if not quiet_stack.empty():
+			_quiet_some()
+		# a script may set a silenced sound's channel again (often in its _ready): only those are checked, a
+		# few per frame, never the whole game (a full walk of ~14,000 nodes took ~60 ms and stuttered every
+		# 2 s in 1.7.1)
+		if check_keys.empty() and clock >= next_quiet_scan:
+			next_quiet_scan = clock + 0.5
+			check_keys = quieted.keys()
+		var checked = 0
+		while not check_keys.empty() and checked < 120:
+			checked += 1
+			var key = check_keys.pop_back()
+			if not quieted.has(key):
+				continue
+			var node = quieted[key][0].get_ref()
+			if node == null:
+				quieted.erase(key)
+			elif node.bus != QUIET:
+				quieted[key][1] = node.bus
+				node.bus = QUIET
+	elif not on and (not muted.empty() or not quieted.empty() or not quiet_stack.empty()):
+		quiet_stack = []
+		check_keys = []
 		if get_tree().is_connected("node_added", self, "_quiet"):
 			get_tree().disconnect("node_added", self, "_quiet")
 		for name in muted:
@@ -1185,12 +1208,22 @@ func _quiet_bus():
 	AudioServer.set_bus_mute(at, true)
 
 
-func _quiet_all():
-	var stack = [get_tree().root]
-	while not stack.empty():
-		var node = stack.pop_back()
+# part of the first scan, within a small time budget per frame
+func _quiet_some():
+	var start = OS.get_ticks_usec()
+	while not quiet_stack.empty() and OS.get_ticks_usec() - start < SCAN_BUDGET_USEC:
+		var node = quiet_stack.pop_back()
+		if not is_instance_valid(node):
+			continue
 		_quiet(node)
-		stack += node.get_children()
+		for child in node.get_children():
+			quiet_stack.append(child)
+
+
+func _quiet_all():
+	quiet_stack = [get_tree().root]
+	while not quiet_stack.empty():
+		_quiet_some()
 
 
 func _quiet(node):

@@ -176,14 +176,14 @@ func run():
 	reel.bus = "SFX"
 	root.add_child(reel)
 	b.mute_box.pressed = true
-	yield(wait(0.3), "completed")
+	yield(wait(1.0), "completed")       # the first scan is spread over frames
 	ok(voice.bus == "MovieTheatreQuiet" and reel.bus == "MovieTheatreQuiet" and AudioServer.is_bus_mute(AudioServer.get_bus_index("MovieTheatreQuiet")), "sounds that play straight to Master are silenced too")
 	ok(b.audio.bus == "MovieTheatre", "the film is left alone")
 	var later = AudioStreamPlayer.new()             # a new speech line while muted
 	root.add_child(later)
 	ok(later.bus == "MovieTheatreQuiet", "a sound that appears later is silenced at once")
 	reel.bus = "SFX"                                 # a script changes it back
-	yield(wait(2.5), "completed")
+	yield(wait(0.8), "completed")
 	ok(reel.bus == "MovieTheatreQuiet", "and again if a script changes its channel")
 	ok(AudioServer.is_bus_mute(music) and AudioServer.is_bus_mute(fade) and not AudioServer.is_bus_mute(0) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("MovieTheatre")), "Mute other sounds: music and effects off, the film and Master on")
 	b.tune(0)

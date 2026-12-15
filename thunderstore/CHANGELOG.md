@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.7.2
+- Fixed the game stuttering every couple of seconds while "Mute other sounds" was on.
+
 ## 1.7.1
 - Fixed videos often staying on "Loading" until you pressed Stop and Play: if no picture comes through within 10 seconds, the mod starts the stream again by itself.
 - The menu shows what it's waiting for while a film loads, and the log notes how long each step took.
