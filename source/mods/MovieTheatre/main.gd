@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.7.0"
+const VERSION = "1.7.1"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -53,6 +53,9 @@ var volume_label
 const BUS = "MovieTheatre"
 var mute_others = false      # the player's choice
 var muted = []               # the buses I muted (names), to give back exactly those
+const QUIET = "MovieTheatreQuiet"
+var quieted = {}             # instance id -> [weakref to a sound player, its own bus]: every sound but the film
+var next_quiet_scan = 0.0
 var mute_box
 var tuned = 0                # the owner of the screen I'm watching; 0: none
 var list_ids = []            # what the Screens list was last built from
@@ -1005,7 +1008,7 @@ func _update_menu():
 	elif not tools.installed():
 		text = "Getting the video helpers ready..."
 	elif session != null and session.state == "loading":
-		text = "Loading the film..."
+		text = "Loading the film: %s..." % session.phase
 	elif session != null and session.title != "":
 		text = session.title.left(80)
 	elif has:
@@ -1137,20 +1140,66 @@ func _film_bus():
 	return BUS
 
 
-# while watching a film with "Mute other sounds" on: every other channel that reaches Master is muted
+# while watching a film with "Mute other sounds" on: every other sound is silenced. Some sounds (speech,
+# the campfire) play straight to Master, which can't be muted without the film, so each sound player
+# (now or later) is moved to a muted channel of its own and given back its channel afterwards. The other
+# channels that reach Master are muted too, for sounds from elsewhere.
 func _set_muted(on):
-	if on and muted.empty():
+	if on and muted.empty() and quieted.empty():
 		for i in range(1, AudioServer.bus_count):
 			var name = AudioServer.get_bus_name(i)
-			if name != BUS and AudioServer.get_bus_send(i) == "Master" and not AudioServer.is_bus_mute(i):
+			if name != BUS and name != QUIET and AudioServer.get_bus_send(i) == "Master" and not AudioServer.is_bus_mute(i):
 				AudioServer.set_bus_mute(i, true)
 				muted.append(name)
-	elif not on and not muted.empty():
+		_quiet_bus()
+		_quiet_all()
+		if not get_tree().is_connected("node_added", self, "_quiet"):
+			get_tree().connect("node_added", self, "_quiet")
+		next_quiet_scan = clock + 2.0
+	elif on and clock >= next_quiet_scan:
+		# scripts can set a sound's channel after it appears
+		next_quiet_scan = clock + 2.0
+		_quiet_all()
+	elif not on and (not muted.empty() or not quieted.empty()):
+		if get_tree().is_connected("node_added", self, "_quiet"):
+			get_tree().disconnect("node_added", self, "_quiet")
 		for name in muted:
 			var i = AudioServer.get_bus_index(name)
 			if i >= 0:
 				AudioServer.set_bus_mute(i, false)
 		muted = []
+		for key in quieted:
+			var node = quieted[key][0].get_ref()
+			if node != null and node.bus == QUIET:
+				node.bus = quieted[key][1]
+		quieted = {}
+
+
+func _quiet_bus():
+	var at = AudioServer.get_bus_index(QUIET)
+	if at < 0:
+		AudioServer.add_bus()
+		at = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(at, QUIET)
+		AudioServer.set_bus_send(at, "Master")
+	AudioServer.set_bus_mute(at, true)
+
+
+func _quiet_all():
+	var stack = [get_tree().root]
+	while not stack.empty():
+		var node = stack.pop_back()
+		_quiet(node)
+		stack += node.get_children()
+
+
+func _quiet(node):
+	if not (node is AudioStreamPlayer or node is AudioStreamPlayer2D or node is AudioStreamPlayer3D):
+		return
+	if node == audio or node.bus == BUS or node.bus == QUIET:
+		return
+	quieted[node.get_instance_id()] = [weakref(node), node.bus]
+	node.bus = QUIET
 
 
 func _on_mute(on):

@@ -33,6 +33,9 @@ var video_done = false
 var audio_done = false
 var pids = []
 var frame_bytes_in = 0
+var phase = "Asking YouTube for the video"   # for the menu while loading
+const RESTART_MS = 10000        # no picture this long after starting ffmpeg: start it again
+const TRIES = 3
 
 # main thread only
 var texture = null
@@ -98,22 +101,17 @@ func _args(url, extra, port):
 	return args
 
 
-func _run(_unused):
-	var found = resolver.resolve(video)
-	if abort:
-		return
-	if found.has("error"):
-		_fail(found["error"])
-		return
-	title = found["title"]
-	var urls = found["urls"]
+var opened = 0
+
+
+# two local sockets and two ffmpeg processes feeding them; [] if no port
+func _launch(urls):
 	var vs = TCP_Server.new()
 	var as_ = TCP_Server.new()
 	var vp = _listen(vs)
 	var ap = _listen(as_)
 	if vp == 0 or ap == 0:
-		_fail("Could not open a local port.")
-		return
+		return []
 	var scale = "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d" % [W, H, W, H, FPS]
 	var vargs = _args(urls[0], ["-an", "-sn", "-vf", scale, "-f", "rawvideo", "-pix_fmt", "rgb24"], vp)
 	var aargs = _args(urls[urls.size() - 1], ["-vn", "-sn", "-ac", "1", "-ar", str(RATE), "-f", "s16le"], ap)
@@ -122,6 +120,29 @@ func _run(_unused):
 		pids.append(OS.execute(ffmpeg_path, vargs, false))
 		pids.append(OS.execute(ffmpeg_path, aargs, false))
 	lock.unlock()
+	return [vs, as_]
+
+
+func _run(_unused):
+	opened = OS.get_ticks_msec()
+	var found = resolver.resolve(video)
+	if abort:
+		return
+	if found.has("error"):
+		_fail(found["error"])
+		return
+	title = found["title"]
+	var urls = found["urls"]
+	print("[MovieTheatre] %s: YouTube answered in %.1f s" % [video, (OS.get_ticks_msec() - opened) / 1000.0])
+	phase = "Starting the stream"
+	var servers = _launch(urls)
+	if servers.empty():
+		_fail("Could not open a local port.")
+		return
+	var vs = servers[0]
+	var as_ = servers[1]
+	var tries = 1
+	var launched = OS.get_ticks_msec()
 
 	var vc = null
 	var ac = null
@@ -167,15 +188,43 @@ func _run(_unused):
 			elif got[0] != OK:
 				audio_done = true
 		# a video with no sound never connects the second socket
-		if ac == null and not audio_done and frames.size() >= MAX_FRAMES / 2 and OS.get_ticks_msec() - began > 12000:
+		if ac == null and not audio_done and frames.size() >= MAX_FRAMES / 2 and OS.get_ticks_msec() - launched > 12000:
 			audio_done = true
+		# the first connection to YouTube's video server sometimes stalls: start ffmpeg again (like Stop and Play)
+		if state == "loading" and frame_bytes_in == 0 and OS.get_ticks_msec() - launched > RESTART_MS and tries < TRIES:
+			tries += 1
+			print("[MovieTheatre] %s: no picture after %d s, starting the stream again (try %d)" % [video, RESTART_MS / 1000, tries])
+			_kill()
+			vs.stop()
+			as_.stop()
+			vc = null
+			ac = null
+			partial = PoolByteArray()
+			sound = PoolByteArray()
+			lock.lock()
+			chunks.clear()
+			lock.unlock()
+			audio_done = false
+			video_done = false
+			servers = _launch(urls)
+			if servers.empty():
+				_fail("Could not open a local port.")
+				break
+			vs = servers[0]
+			as_ = servers[1]
+			launched = OS.get_ticks_msec()
+		if frame_bytes_in > 0 and phase == "Starting the stream":
+			phase = "Buffering"
+			print("[MovieTheatre] %s: picture after %.1f s" % [video, (OS.get_ticks_msec() - launched) / 1000.0])
 		if state == "loading":
 			if (frames.size() >= MAX_FRAMES / 2 or video_done) and (chunks.size() >= MAX_CHUNKS / 2 or audio_done or ac == null and video_done):
 				if frame_bytes_in == 0:
 					_fail("No picture came through. The video may be private, live, age-restricted, or past its end.")
 					break
 				state = "ready"
+				print("[MovieTheatre] %s: ready %.1f s after Play" % [video, (OS.get_ticks_msec() - opened) / 1000.0])
 			elif OS.get_ticks_msec() - began > TIMEOUT_MS:
+				print("[MovieTheatre] %s: timed out (%d picture bytes, %d sound chunks)" % [video, frame_bytes_in, chunks.size()])
 				_fail("Timed out waiting for the video.")
 				break
 		if not worked:

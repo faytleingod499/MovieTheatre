@@ -564,7 +564,7 @@ var deno_checked = false
 
 
 func _ytdlp(video, with_deno):
-	var args = ["--ignore-config", "--no-playlist", "--no-warnings"]
+	var args = ["--ignore-config", "--no-playlist", "--no-warnings", "--socket-timeout", "15"]
 	if with_deno:
 		args += ["--js-runtimes", "deno:" + bin_path("deno.exe")]
 	else:

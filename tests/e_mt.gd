@@ -170,12 +170,29 @@ func run():
 	var music = AudioServer.get_bus_index("Music")
 	var fade = AudioServer.get_bus_index("FadeBus")
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("DeadBus"), true)     # muted by someone else
+	var voice = AudioStreamPlayer3D.new()          # like the speech voice and the campfire: straight to Master
+	root.add_child(voice)
+	var reel = AudioStreamPlayer3D.new()
+	reel.bus = "SFX"
+	root.add_child(reel)
 	b.mute_box.pressed = true
 	yield(wait(0.3), "completed")
+	ok(voice.bus == "MovieTheatreQuiet" and reel.bus == "MovieTheatreQuiet" and AudioServer.is_bus_mute(AudioServer.get_bus_index("MovieTheatreQuiet")), "sounds that play straight to Master are silenced too")
+	ok(b.audio.bus == "MovieTheatre", "the film is left alone")
+	var later = AudioStreamPlayer.new()             # a new speech line while muted
+	root.add_child(later)
+	ok(later.bus == "MovieTheatreQuiet", "a sound that appears later is silenced at once")
+	reel.bus = "SFX"                                 # a script changes it back
+	yield(wait(2.5), "completed")
+	ok(reel.bus == "MovieTheatreQuiet", "and again if a script changes its channel")
 	ok(AudioServer.is_bus_mute(music) and AudioServer.is_bus_mute(fade) and not AudioServer.is_bus_mute(0) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("MovieTheatre")), "Mute other sounds: music and effects off, the film and Master on")
 	b.tune(0)
 	yield(wait(0.3), "completed")
 	ok(not AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(fade), "closing the film gives the sounds back")
+	ok(voice.bus == "Master" and reel.bus == "SFX" and later.bus == "Master", "every sound gets its own channel back")
+	voice.queue_free()
+	later.queue_free()
+	reel.queue_free()
 	ok(AudioServer.is_bus_mute(AudioServer.get_bus_index("DeadBus")), "a channel muted by someone else stays as it was")
 	b.tune(1)
 	yield(wait(9.0), "completed")

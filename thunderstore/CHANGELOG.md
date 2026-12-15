@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+- Fixed videos often staying on "Loading" until you pressed Stop and Play: if no picture comes through within 10 seconds, the mod starts the stream again by itself.
+- The menu shows what it's waiting for while a film loads, and the log notes how long each step took.
+- "Mute other sounds" now silences everything except the film, including speech voices (modded ones too), the campfire and fishing reels.
+
 ## 1.7.0
 - Other players' screens only appear for you when you tune in to them, so no screen can block another. Your own screen always shows.
 - The Screens list shows every screen that's up. The one you're watching has a Close button; "Nearest screen" and "Show films" are gone.
