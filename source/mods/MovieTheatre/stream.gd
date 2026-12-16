@@ -35,8 +35,8 @@ var audio_done = false
 var pids = []
 var frame_bytes_in = 0
 var phase = "Asking YouTube for the video"   # for the menu while loading
-const RESTART_MS = 6000         # no picture this long after starting ffmpeg: start it again
-const TRIES = 3
+const RESTART_MS = 2500        # no picture this long after starting ffmpeg: start it again (a good connection shows one within ~1.3 s)
+const TRIES = 4
 
 # main thread only
 var texture = null
@@ -197,7 +197,7 @@ func _run(_unused):
 		# the first connection to YouTube's video server sometimes stalls: start ffmpeg again (like Stop and Play)
 		if state == "loading" and frame_bytes_in == 0 and OS.get_ticks_msec() - launched > RESTART_MS and tries < TRIES:
 			tries += 1
-			print("[MovieTheatre] %s: no picture after %d s, starting the stream again (try %d)" % [video, RESTART_MS / 1000, tries])
+			print("[MovieTheatre] %s: no picture after %.1f s, starting the stream again (try %d)" % [video, RESTART_MS / 1000.0, tries])
 			_kill()
 			vs.stop()
 			as_.stop()

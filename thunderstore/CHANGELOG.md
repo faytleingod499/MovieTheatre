@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.1
+- Films start faster when YouTube's first connection stalls: it's retried after 2.5 seconds instead of 6.
+
 ## 1.8.0
 - The clapperboard button shows a number in a small circle: how many screens near you are playing a film right now.
 - The button now hides while a game window is open (inventory, shop, menus, options), like other buttons on screen.
