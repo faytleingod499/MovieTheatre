@@ -73,6 +73,26 @@ func run():
 		ok(a.decode(bad) == null, "bad line refused: " + bad.left(40))
 	ok(a.decode("1;0;0;0;0;9999;main_zone;-1;;p;0;1")["width"] == 24.0, "huge screen clamped")
 
+	# the button hides while a game window is open, like the other mods' buttons
+	var hud = load(OS.get_environment("TESTS") + "/stub_hud.gd").new()
+	root.add_child(hud)
+	a.feet.hud = hud
+	a._process(0.016)
+	ok(a.button.visible, "button shown with no window open")
+	hud.popups.append("INVENTORY")
+	a._process(0.016)
+	ok(not a.button.visible, "button hidden while a game window is open")
+	hud.popups.clear()
+	hud.menu = 3
+	a._process(0.016)
+	ok(not a.button.visible, "button hidden while a game menu is open")
+	hud.menu = 0
+	a._open_menu()
+	a._process(0.016)
+	ok(a.button.visible and a.menu.visible, "our own menu doesn't hide it")
+	a._close_menu()
+	a.feet.hud = null
+	hud.queue_free()
 	# grab and move: the screen goes where the mouse points and faces the placer
 	a.start_placing()
 	a.grab_at = Vector3(20, 0, 5)
@@ -146,6 +166,7 @@ func run():
 	ok(c.tuned == 3 and not c.screens.has(1), "c watches its own screen now; a's is hidden for c")
 	ok(b.screens.has(1) and not b.screens.has(3) and b.watching == 1, "two screens up: b sees only the one it tuned in to")
 	ok(b.shows[1]["title"] == "Test film " + id, "owner's film title shared")
+	ok(b.playing_count == 2 and a.playing_count == 2, "the button counts 2 screens playing (%d, %d)" % [b.playing_count, a.playing_count])
 	b.tune(3)
 	yield(wait(9.0), "completed")
 	ok(b.watching == 3 and b.session != null and b.session.state == "playing" and b.screens.has(3) and not b.screens.has(1), "switching shows the new screen and hides the old")
@@ -158,6 +179,7 @@ func run():
 	c.remove_screen()
 	yield(wait(2.0), "completed")
 	ok(b.tuned == 0 and b.watching == 0 and b.session == null and b.screens.empty(), "screen taken down: watching nothing")
+	ok(b.playing_count == 1, "one taken down: the count drops to 1")
 	b.tune(1)
 	yield(wait(1.0), "completed")
 	b._update_screen_list()
@@ -234,6 +256,7 @@ func run():
 	a.remove_screen()
 	yield(wait(1.0), "completed")
 	ok(a.screens.empty() and b.screens.empty() and lobby[1] == "", "screen removed for both")
+	ok(b.playing_count == 0, "nothing playing: no number")
 	for m in [a, b, c]:
 		m._stop_session()
 		m.queue_free()

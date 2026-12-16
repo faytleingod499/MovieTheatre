@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+- The clapperboard button shows a number in a small circle: how many screens near you are playing a film right now.
+- The button now hides while a game window is open (inventory, shop, menus, options), like other buttons on screen.
+
 ## 1.7.4
 - Films should start faster: the video player now identifies itself to YouTube the same way yt-dlp did, and a stalled start is retried after 6 seconds instead of 10.
 

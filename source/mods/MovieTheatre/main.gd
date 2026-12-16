@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.7.4"
+const VERSION = "1.8.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -87,6 +87,8 @@ var screen_list
 var themed = false
 var locked_hud = null
 var btn_hover = false
+var playing_count = 0        # screens in my zone with a film playing: the number on the button
+var badge_font = null
 var btn_pressed = false
 var btn_dragging = false
 var press_pos = Vector2()
@@ -682,7 +684,12 @@ func _process(delta):
 	clock += delta
 	_tick_tools()
 	var player = _my_player()
-	button.visible = player != null and _hud() != null and _hud().get("hud_hidden") != true
+	button.visible = _button_shown()
+	if not button.visible:
+		btn_pressed = false
+		btn_dragging = false
+		if menu.visible and _hud() != null and _hud().get("popups") is Array and _hud().get("popups").size() > 1:
+			_close_menu()          # another window opened over our menu
 	if player == null:
 		# left the server: nothing of it carries over
 		_set_muted(false)
@@ -704,6 +711,10 @@ func _process(delta):
 		next_read = clock + 0.5
 		_refresh_shows()
 		_sync_screens()
+		var n = count_playing()
+		if n != playing_count:
+			playing_count = n
+			button.update()
 	if mine != null and (dirty or clock >= next_write):
 		_say()
 	_drive(delta)
@@ -729,6 +740,25 @@ func _tick_tools():
 
 
 # --- the screen furniture ---
+
+# like Plushie's button: hidden while the HUD is hidden or any game window (inventory, shop, menus,
+# options, another mod's popup) is open; our own menu and placing don't hide it
+func _button_shown():
+	var hud = _hud()
+	if _my_player() == null or hud == null:
+		return false
+	if hud.get("menu") != 0 or hud.get("hud_hidden") == true:
+		return false
+	var popups = hud.get("popups")
+	if typeof(popups) == TYPE_ARRAY:
+		for entry in popups:
+			if entry != POPUP_ID:
+				return false
+	var options = get_node_or_null("/root/OptionsMenu")
+	if options != null and options.get("open") == true:
+		return false
+	return true
+
 
 func _hud_free():
 	var hud = _hud()
@@ -827,6 +857,37 @@ func _draw_button():
 			stripe.append(hinge + p.rotated(turn))
 		button.draw_colored_polygon(PoolVector2Array(stripe), white)
 	button.draw_circle(hinge + Vector2(0.5, -0.5), 1.4, white)
+	# how many screens are playing right now, in a small circle at the top right corner
+	if playing_count > 0:
+		var at = Vector2(box.x - 3, 3)
+		button.draw_circle(at, 10.0, Color(0.0, 1.0, 1.0, 1.0))
+		button.draw_circle(at, 8.6, Color(0.04, 0.1, 0.16, 1.0))
+		var text = str(playing_count) if playing_count < 10 else "9+"
+		var font = _badge_font(text.length())
+		var size = font.get_string_size(text)
+		button.draw_string(font, at + Vector2(-size.x / 2.0, font.get_ascent() - size.y / 2.0), text, Color(1, 1, 1))
+
+
+# Godot's own built-in font: crisp at this size, unlike the game's fonts
+func _badge_font(_chars):
+	if badge_font == null:
+		var probe = Control.new()
+		badge_font = probe.get_font("font")
+		probe.free()
+	return badge_font
+
+
+func count_playing():
+	var player = _my_player()
+	if player == null:
+		return 0
+	var here = _zone_of(player)
+	var n = 0
+	for id in shows:
+		var s = shows[id]
+		if s["state"] == "p" and s["zone"] == here[0] and s["zone_owner"] == here[1]:
+			n += 1
+	return n
 
 
 func _add_tooltip(control, header, body):
