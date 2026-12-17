@@ -24,6 +24,7 @@ var ffmpeg_path = ""
 var resolver = null             # object with resolve(video) -> {"urls": [..], "title": ".."} or {"error": ".."}
 var video = ""
 var ua = ""                     # the browser identity yt-dlp used
+var duration = 0.0              # seconds; 0 when YouTube doesn't say (live)
 
 var thread = Thread.new()
 var lock = Mutex.new()
@@ -137,6 +138,7 @@ func _run(_unused):
 	title = found["title"]
 	var urls = found["urls"]
 	ua = found.get("ua", "")
+	duration = found.get("duration", 0.0)
 	print("[MovieTheatre] %s: YouTube answered in %.1f s" % [video, (OS.get_ticks_msec() - opened) / 1000.0])
 	phase = "Starting the stream"
 	var servers = _launch(urls)

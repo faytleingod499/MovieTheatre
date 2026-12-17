@@ -14,7 +14,7 @@ class FakeTools:
 	func ffmpeg():
 		return "/usr/local/bin/ffmpeg"
 	func resolve(video):
-		return {"title": "Test film " + video, "urls": ["/tmp/clip90.mp4"]}
+		return {"title": "Test film " + video, "urls": ["/tmp/clip90.mp4"], "duration": 90.0}
 
 func _ready():
 	tools = FakeTools.new()

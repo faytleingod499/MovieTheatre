@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.8.2"
+const VERSION = "1.9.0"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -83,6 +83,10 @@ var rows = {}
 var toast
 var toast_until = 0.0
 var volume_slider
+var time_slider
+var time_label
+var time_dragging = false
+var durations = {}           # video id -> length in seconds, from yt-dlp
 var screen_list
 var themed = false
 var locked_hud = null
@@ -1012,6 +1016,22 @@ func _build_ui():
 	_button(controls, "+30 s", "seek", [30.0])
 	_button(controls, "Stop", "stop_film")
 
+	# where the film is, and for the owner a way to jump anywhere in it
+	var timeline = _row(box, "time")
+	time_slider = HSlider.new()
+	time_slider.step = 0.0
+	time_slider.scrollable = false
+	time_slider.focus_mode = Control.FOCUS_NONE
+	time_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	time_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	time_slider.connect("drag_started", self, "_on_time_drag_started")
+	time_slider.connect("drag_ended", self, "_on_time_drag_ended")
+	timeline.add_child(time_slider)
+	time_label = Label.new()
+	time_label.rect_min_size = Vector2(120, 0)
+	time_label.align = Label.ALIGN_RIGHT
+	timeline.add_child(time_label)
+
 	var sound = _row(box, "sound")
 	var label = Label.new()
 	label.text = "Volume"
@@ -1087,6 +1107,7 @@ func _update_menu():
 	rows["remove_button"].visible = has
 	rows["link"].visible = has
 	rows["controls"].visible = has and ready and mine["video"] != ""
+	_update_time_row()
 	if has:
 		rows["pause_button"].text = "Resume" if mine["state"] == "s" else "Pause"
 	_update_screen_list()
@@ -1168,6 +1189,58 @@ func _add_screen_row(id):
 
 func _on_play():
 	play_link(link.text)
+
+
+static func clock_text(seconds):
+	var t = int(max(0.0, seconds))
+	if t >= 3600:
+		return "%d:%02d:%02d" % [t / 3600, (t / 60) % 60, t % 60]
+	return "%d:%02d" % [t / 60, t % 60]
+
+
+# the screen whose time the slider shows: the one I watch, else my own
+func _time_screen():
+	if tuned != 0 and shows.has(tuned) and shows[tuned]["video"] != "":
+		return tuned
+	if mine != null and mine["video"] != "":
+		return _my_id()
+	return 0
+
+
+func _time_position(id):
+	if id == _my_id():
+		return my_position()
+	if session != null and watching == id and session.state == "playing":
+		return session.position()
+	return expected(shows[id])
+
+
+func _update_time_row():
+	if session != null and session.duration > 0:
+		durations[session_video] = session.duration
+	var id = _time_screen()
+	rows["time"].visible = id != 0 and tools.installed()
+	if id == 0:
+		return
+	var length = durations.get(shows[id]["video"] if shows.has(id) else mine["video"], 0.0)
+	var at = _time_position(id)
+	time_slider.editable = id == _my_id() and length > 0
+	time_slider.max_value = max(length, 1.0)
+	if not time_dragging:
+		time_slider.value = clamp(at, 0.0, time_slider.max_value)
+	var shown = time_slider.value if time_dragging else at
+	time_label.text = "%s / %s" % [clock_text(shown), clock_text(length) if length > 0 else "--:--"]
+
+
+func _on_time_drag_started():
+	time_dragging = true
+
+
+# a click on the bar counts too: it starts and ends a drag
+func _on_time_drag_ended(_changed):
+	time_dragging = false
+	if _time_screen() == _my_id() and time_slider.editable and abs(time_slider.value - my_position()) > 1.0:
+		seek(time_slider.value - my_position())
 
 
 func _on_volume(value):

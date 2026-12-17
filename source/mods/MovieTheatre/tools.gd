@@ -555,10 +555,15 @@ static func parse_output(text):
 	var title = ""
 	var urls = []
 	var ua = DEFAULT_UA
+	var duration = 0.0
 	for line in text.split("\n"):
 		var l = line.strip_edges()
 		if l.begins_with("TITLE:"):
 			title = l.substr(6)
+		elif l.begins_with("DURATION:"):
+			var d = l.substr(9)
+			if d.is_valid_float() and float(d) > 0 and float(d) < 360000:
+				duration = float(d)
 		elif l.begins_with("HEADERS:"):
 			var parsed = JSON.parse(l.substr(8))
 			if parsed.error == OK and typeof(parsed.result) == TYPE_DICTIONARY and safe_header(parsed.result.get("User-Agent", "")):
@@ -567,7 +572,7 @@ static func parse_output(text):
 			urls.append(l)
 	if urls.empty():
 		return {"error": _short_error(text)}
-	return {"title": title, "urls": urls, "ua": ua}
+	return {"title": title, "urls": urls, "ua": ua, "duration": duration}
 
 
 static func _short_error(text):
@@ -589,7 +594,7 @@ func _ytdlp(video, with_deno):
 		args += ["--js-runtimes", "deno:" + bin_path("deno.exe")]
 	else:
 		args.append("--no-js-runtimes")
-	args += ["-f", FORMATS, "--print", "TITLE:%(title)s", "--print", "HEADERS:%(requested_formats.0.http_headers,http_headers)j", "--print", "urls", "https://www.youtube.com/watch?v=" + video]
+	args += ["-f", FORMATS, "--print", "TITLE:%(title)s", "--print", "DURATION:%(duration)s", "--print", "HEADERS:%(requested_formats.0.http_headers,http_headers)j", "--print", "urls", "https://www.youtube.com/watch?v=" + video]
 	var out = []
 	var code = OS.execute(bin_path(YTDLP), args, true, out, true)
 	var text = out[0] if not out.empty() else ""

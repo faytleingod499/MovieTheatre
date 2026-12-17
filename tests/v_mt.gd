@@ -92,6 +92,7 @@ func run():
 	m.shows = {1: own, 7: other}
 	m.screens = {1: scr, 7: scr}
 	m.tuned = 7
+	m.durations["dQw4w9WgXcQ"] = 212.0
 	m.themed = true
 	var theme = load("res://Assets/Themes/main.tres")
 	m.menu.theme = theme

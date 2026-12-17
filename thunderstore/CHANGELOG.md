@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.0
+- New time bar in the menu with the film's position and length (like 1:23 / 4:56). The screen's owner can click or drag it to jump to any part of the film; viewers see where it is.
+
 ## 1.8.2
 - The number of playing screens now sits in the middle of the button, so it stays visible when the button is moved to the edge of the screen.
 

@@ -3,6 +3,7 @@ var fails = 0
 var passes = 0
 var Main
 var Tools
+var T
 var a
 var b
 var world
@@ -46,6 +47,7 @@ func run():
 		print("ok pck ", ProjectSettings.load_resource_pack(OS.get_environment("MT_PCK")))
 	create_timer(300).connect("timeout", self, "_watchdog")
 	Tools = load("res://mods/MovieTheatre/tools.gd")
+	T = load("res://mods/MovieTheatre/main.gd")
 	# links
 	var id = "dQw4w9WgXcQ"
 	for good in [id, "https://www.youtube.com/watch?v=" + id, "youtu.be/" + id + "?si=abc", "https://m.youtube.com/watch?app=desktop&v=" + id + "&t=4", "https://youtube.com/shorts/" + id]:
@@ -136,6 +138,22 @@ func run():
 	ok(a.screens[1].picture.visible and b.screens[1].picture.visible, "picture on both")
 	print("positions ", a.session.position(), " ", b.session.position())
 	ok(abs(a.session.position() - b.session.position()) < 1.5, "in step")
+	# the time row: position / length, the owner can jump with it, viewers only see it
+	a._update_time_row()
+	b._update_time_row()
+	print("time rows: ", a.time_label.text, " | ", b.time_label.text)
+	ok(a.rows["time"].visible and a.time_label.text.ends_with("/ 1:30") and b.time_label.text.ends_with("/ 1:30"), "time row shows the position and the 1:30 length")
+	ok(a.time_slider.editable and not b.time_slider.editable, "only the owner can move the time slider")
+	var before_jump = a.my_position()
+	a._on_time_drag_started()
+	a.time_slider.value = before_jump + 20.0
+	a._update_time_row()
+	ok(abs(a.time_slider.value - (before_jump + 20.0)) < 0.01, "the slider stays where you drag it")
+	a._on_time_drag_ended(true)
+	ok(abs(a.my_position() - (before_jump + 20.0)) < 1.0, "letting go jumps the film there")
+	yield(wait(9.0), "completed")
+	ok(b.session != null and abs(b.session.position() - a.session.position()) < 1.5, "the viewer follows the jump")
+	ok(T.clock_text(3725) == "1:02:05" and T.clock_text(65) == "1:05", "times over an hour show hours")
 	a.pause_or_resume()
 	var at = a.mine["at"]
 	yield(wait(1.5), "completed")
