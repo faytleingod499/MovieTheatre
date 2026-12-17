@@ -10,7 +10,7 @@ extends Node
 # <seq> goes up with every write, so a reader knows when <seconds> is new. Players' clocks are never
 # compared. Players without the mod see nothing.
 
-const VERSION = "1.8.1"
+const VERSION = "1.8.2"
 const KEY = "movietheatre"
 const Tools = preload("res://mods/MovieTheatre/tools.gd")
 const Stream = preload("res://mods/MovieTheatre/stream.gd")
@@ -857,9 +857,9 @@ func _draw_button():
 			stripe.append(hinge + p.rotated(turn))
 		button.draw_colored_polygon(PoolVector2Array(stripe), white)
 	button.draw_circle(hinge + Vector2(0.5, -0.5), 1.4, white)
-	# how many screens are playing right now, in a small circle at the top right corner
+	# how many screens are playing right now, in a small circle over the middle of the icon
 	if playing_count > 0:
-		var at = Vector2(box.x - 3, 3)
+		var at = box / 2.0        # in the middle, so it stays on screen wherever the button is dragged
 		button.draw_circle(at, 10.0, Color(0.0, 1.0, 1.0, 1.0))
 		button.draw_circle(at, 8.6, Color(0.04, 0.1, 0.16, 1.0))
 		var text = str(playing_count) if playing_count < 10 else "9+"

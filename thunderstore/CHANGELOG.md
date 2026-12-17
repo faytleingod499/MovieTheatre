@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.2
+- The number of playing screens now sits in the middle of the button, so it stays visible when the button is moved to the edge of the screen.
+
 ## 1.8.1
 - Films start faster when YouTube's first connection stalls: it's retried after 2.5 seconds instead of 6.
 
